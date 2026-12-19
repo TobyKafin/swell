@@ -1016,7 +1016,15 @@ import { createMapView } from './mapview.js';
   function showMode() {
     shownMode = mode;
     if (mode !== 'lineup' && camMode) setCamMode(false);
-    if (mode !== 'lineup' && surfView) surfView = false;
+    // A ride borrows the screen. When it is over, wiped out or made, you are back in the water
+    // behind your own shoulder, not up on the bluff.
+    if (mode !== 'lineup' && surfView) {
+      surfView = false;
+      surfAfter = true;
+    } else if (mode === 'lineup' && surfAfter) {
+      surfAfter = false;
+      setSurfView(true);
+    }
     shownMode = mode;
     const hints = camMode ? 'camera' : surfView ? 'surf' : mode;
     $('modeTag').textContent = camMode ? 'Camera' : surfView ? 'In the water' : MODE_NAME[mode];
@@ -1177,7 +1185,7 @@ import { createMapView } from './mapview.js';
     showCam(true);
   }
   // ---- Surfer view: down in the water, just behind your own shoulder, facing the beach ----
-  let surfView = false, surfYaw = 180, surfLook = 0, surfH = 3, surfTilt = 5, surfSnap = false;
+  let surfAfter = false, surfView = false, surfYaw = 180, surfLook = 0, surfH = 3, surfTilt = 5, surfSnap = false;
   function setSurfView(on) {
     on = on && mode === 'lineup';
     if (on && camMode) setCamMode(false);
