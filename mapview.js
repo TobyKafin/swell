@@ -114,7 +114,7 @@ varying vec2 vW;
 varying vec3 vPos;
 // A hard edge that is still smooth at the pixel level. Everything here is painted
 // in flat colours with edges like this, the way a sign painter would.
-float cut(float e, float v) { float a = fwidth(v) * 0.9 + 1e-5; return smoothstep(e - a, e + a, v); }
+float cut(float e, float v) { float a = fwidth(v) * 1.7 + 1e-5; return smoothstep(e - a, e + a, v); }
 const vec3 INK = vec3(0.07, 0.17, 0.24);
 void main() {
   vec2 w = vW;
@@ -199,7 +199,7 @@ uniform vec2 uFog;
 uniform vec3 uSky, uSun;
 varying vec2 vW;
 varying vec3 vPos;
-float cut(float e, float v) { float a = fwidth(v) * 0.9 + 1e-5; return smoothstep(e - a, e + a, v); }
+float cut(float e, float v) { float a = fwidth(v) * 1.7 + 1e-5; return smoothstep(e - a, e + a, v); }
 // 1 on a contour line of v at e, about px pixels wide
 float inkLine(float e, float v, float px) { return 1.0 - smoothstep(0.0, 1.0, abs(v - e) / (fwidth(v) * px + 1e-5)); }
 const vec3 INK = vec3(0.13, 0.10, 0.09);
@@ -242,6 +242,10 @@ void main() {
   vec3 veg = mix(vec3(0.86, 0.72, 0.34), vec3(0.52, 0.62, 0.30), cut(0.5, fbm(w * 0.035 + 1.7)));
   veg = mix(veg, vec3(0.16, 0.30, 0.20), cut(0.56, fbm(w * 0.02 + 30.0)));
   veg *= mix(0.84, 1.0, cut(0.42, dot(N, uSun))); // hills get a shadow side
+  // Hollows are darker and crowns lighter, in steps, so the top of one hill
+  // stands out against the flank of the hill behind it.
+  float hillH = el - (-h + max(0.0, -w.y) * 0.03) - tall;
+  veg *= 0.80 + 0.13 * cut(2.5, hillH) + 0.12 * cut(6.5, hillH) + 0.10 * cut(11.0, hillH);
   float top = cut(0.97, up + (fbm(w * 0.2) - 0.5) * 0.04) * cut(1.3, el);
   col = mix(col, veg, top);
   // sea rocks and stacks
@@ -251,9 +255,11 @@ void main() {
 
   // ink: around every rock at the waterline, along the foot and the lip of the cliff
   float ink = inkLine(-0.12, h, 2.2) * isRock + (inkLine(1.62, el, 1.6) + inkLine(0.985, up, 1.8)) * (1.0 - isRock);
-  col = mix(col, INK, clamp(ink, 0.0, 1.0) * 0.85);
+  col = mix(col, INK, clamp(ink, 0.0, 1.0) * 0.6);
 
   float dist = length(cameraPosition - vPos);
+  // sea haze: far land pales, which is the other way the eye tells hills apart
+  col = mix(col, vec3(0.93, 0.87, 0.72), step(h, 0.0) * 0.42 * smoothstep(50.0, 520.0, dist));
   col = mix(col, uSky, smoothstep(uFog.x, uFog.y, dist) * 0.9);
   gl_FragColor = vec4(col, 1.0);
 }`;
@@ -411,13 +417,21 @@ export function createMapView(canvas) {
           float h = texture2D(tA, tc).r;
           float el = landEl(w, h, texture2D(tB, tc).a);
           // only up on top, and only in clumps
-          float ok = step(h, 0.0) * step(8.0 + 5.0 * fbm(w * 0.012 + 60.0) + 1.9, el) * step(0.47, fbm(w * 0.02 + 30.0));
+          // a few small stands, and the odd loner out in the grass
+          float stand = step(0.6, fbm(w * 0.02 + 30.0)) * step(0.45, hash(w + 11.0));
+          float ok = step(h, 0.0) * step(8.0 + 5.0 * fbm(w * 0.012 + 60.0) + 1.9, el) * max(stand, step(0.975, hash(w + 23.0)));
           // trees right in front of the lens step aside, so a low camera can still see the surf
           ok *= smoothstep(70.0, 110.0, distance(cameraPosition.xz, vec2(w.x, -w.y)));
           // they all lean the same way, give or take, and no two are the same height
-          float a = 0.25 + hash(w) * 0.6 - 0.3, ca = cos(a), sa = sin(a);
-          vec3 q = position + normal * ${hull ? '0.13' : '0.0'}; // the hull is the tree, a little fatter, inside out
-          q.y *= 0.6 + 0.4 * hash(w + 7.0);
+          float a = 0.2 + hash(w) * 1.4 - 0.7, ca = cos(a), sa = sin(a);
+          vec3 q = position + normal * ${hull ? '0.085' : '0.0'}; // the hull is the tree, a little fatter, inside out
+          // No two alike: some barely lean and stand tall, some are combed right over,
+          // some are fat, some thin, and each is turned its own way.
+          float sw = hash(w + 7.0);
+          q.z *= mix(0.3, 0.72, sw);
+          q.y *= mix(1.35, 0.85, sw) * (0.8 + 0.4 * hash(w + 13.0));
+          q.x *= 0.85 + 0.5 * hash(w + 19.0);
+          q.xz += q.y * q.y * 0.03 * (vec2(hash(w + 29.0), hash(w + 31.0)) - 0.5); // each trunk bends its own way
           vec3 p = vec3(q.x * ca - q.z * sa, q.y, q.x * sa + q.z * ca) * aInst.z * ok;
           vP = vec3(w.x, el * uVexLand, -w.y) + p;
           vN = vec3(normal.x * ca - normal.z * sa, normal.y, normal.x * sa + normal.z * ca);
@@ -426,8 +440,10 @@ export function createMapView(canvas) {
         }`,
       fragmentShader: `uniform vec3 uSky, uSun; uniform vec2 uFog; varying vec3 vC; varying vec3 vP; varying vec3 vN;
         void main() {
-          vec3 c = ${hull ? 'vec3(0.10, 0.08, 0.07)' : 'vC * mix(0.7, 1.75, smoothstep(0.30, 0.36, dot(normalize(vN), uSun) * 0.45 + normalize(vN).y * 0.55))'};
-          gl_FragColor = vec4(mix(c, uSky, smoothstep(uFog.x, uFog.y, length(cameraPosition - vP)) * 0.9), 1.0);
+          vec3 c = ${hull ? 'vec3(0.10, 0.08, 0.07)' : 'vC * mix(0.95, 1.8, smoothstep(0.30, 0.36, dot(normalize(vN), uSun) * 0.45 + normalize(vN).y * 0.55))'};
+          float d = length(cameraPosition - vP);
+          c = mix(c, vec3(0.93, 0.87, 0.72), 0.42 * smoothstep(50.0, 520.0, d));
+          gl_FragColor = vec4(mix(c, uSky, smoothstep(uFog.x, uFog.y, d) * 0.9), 1.0);
         }`,
     });
   for (const hull of [false, true]) {
