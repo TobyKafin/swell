@@ -168,7 +168,12 @@ import { createMapView } from './mapview.js';
       e.preventDefault();
       return setCamMode(k === 'c' ? !camMode : false);
     }
-    if (GAME_KEYS.indexOf(k) < 0 && !(camMode && CAM_KEYS.indexOf(k) >= 0)) return;
+    if (mode === 'lineup' && k === 'f') {
+      e.preventDefault();
+      return setSurfView(!surfView);
+    }
+    if (k === 'escape' && surfView) return setSurfView(false);
+    if (GAME_KEYS.indexOf(k) < 0 && !(camMode && CAM_KEYS.indexOf(k) >= 0) && !(surfView && k === 'q')) return;
     e.preventDefault();
     const act = document.activeElement;
     if (act && act !== document.body && act.blur) act.blur();
@@ -255,11 +260,13 @@ import { createMapView } from './mapview.js';
       }
       kx = ky = 0;
     }
-    const ya = (cam.yaw * Math.PI) / 180;
+    // in the water, "up the screen" is toward the beach, even while you look back over your shoulder
+    const ya = ((surfView ? surfYaw : cam.yaw) * Math.PI) / 180;
     let vx = kx * Math.cos(ya) + ky * Math.sin(ya), vy = ky * Math.cos(ya) - kx * Math.sin(ya);
     me.paddling = !!(kx || ky);
-    // paddling, face where you are going. Waiting, face the waves.
+    // paddling, face where you are going. Waiting, face the waves. In the water, face the beach, ready.
     if (me.paddling) me.heading = Math.atan2(vy, vx);
+    else if (surfView) me.heading = Math.atan2(S.sample(sim.sw1.dy, me.x, me.y), S.sample(sim.sw1.dx, me.x, me.y));
     else me.heading = Math.atan2(-S.sample(sim.sw1.dy, me.x, me.y), -S.sample(sim.sw1.dx, me.x, me.y));
     if (me.push > 0) {
       me.push -= dt;
@@ -337,6 +344,7 @@ import { createMapView } from './mapview.js';
   }
 
   function grabAt(mx, my) {
+    if (surfView) return null; // in the water there is nothing to edit
     let hit = null, bestD = 14;
     const near = (wx, wy, id) => {
       const p = PJ(wx, wy);
@@ -532,7 +540,7 @@ import { createMapView } from './mapview.js';
   });
   // double-click the shoreline to add a point there
   canvas.addEventListener('dblclick', () => {
-    if (mode !== 'lineup' || camMode || grabAt(mouse.x, mouse.y)) return;
+    if (mode !== 'lineup' || camMode || surfView || grabAt(mouse.x, mouse.y)) return;
     const wp = mapView.unproject(mouse.x, mouse.y);
     if (!wp) return;
     const wx = wp[0], sh = inputs.shore;
@@ -581,7 +589,7 @@ import { createMapView } from './mapview.js';
     };
 
     // handles: the shoreline points and the features
-    const show = mouse.inside || mouse.drag || sel;
+    const show = !surfView && (mouse.inside || mouse.drag || sel);
     if (show) {
       const hot = mouse.drag || grabAt(mouse.x, mouse.y);
       ctx.strokeStyle = 'rgba(255,255,255,0.4)';
@@ -930,8 +938,9 @@ import { createMapView } from './mapview.js';
 
   // ---- Main loop ---------------------------------------------------------------------------
   const KEYS = {
-    lineup: [['W A S D', 'paddle'], ['Space', 'catch a wave'], ['C', 'move the camera'], ['Drag', 'move a dot, or yourself'], ['Double-click', 'add a shore point'], ['Right-click', 'delete']],
+    lineup: [['W A S D', 'paddle'], ['F', 'surfer view'], ['Space', 'catch a wave'], ['C', 'move the camera'], ['Drag', 'move a dot, or yourself'], ['Double-click', 'add a shore point'], ['Right-click', 'delete']],
     ride: [['W S', 'steer up and down'], ['A', 'stall']],
+    surf: [['W A S D', 'paddle'], ['Q', 'look back'], ['Space', 'catch a wave'], ['F', 'back to the map']],
     wipeout: [],
     summary: [['Space', 'paddle back out']],
     camera: [['W A S D', 'move'], ['Two fingers', 'look around'], ['Space', 'up'], ['Shift', 'down'], ['Pinch', 'closer, further'], ['Q E', 'turn'], ['C', 'done']],
@@ -941,10 +950,11 @@ import { createMapView } from './mapview.js';
   function showMode() {
     shownMode = mode;
     if (mode !== 'lineup' && camMode) setCamMode(false);
+    if (mode !== 'lineup' && surfView) surfView = false;
     shownMode = mode;
-    const hints = camMode ? 'camera' : mode;
-    $('modeTag').textContent = camMode ? 'Camera' : MODE_NAME[mode];
-    $('camPanel').hidden = mode !== 'lineup';
+    const hints = camMode ? 'camera' : surfView ? 'surf' : mode;
+    $('modeTag').textContent = camMode ? 'Camera' : surfView ? 'In the water' : MODE_NAME[mode];
+    $('camPanel').hidden = mode !== 'lineup' || surfView;
     const bar = $('keys');
     bar.textContent = '';
     for (const [k, what] of KEYS[hints]) {
@@ -987,6 +997,7 @@ import { createMapView } from './mapview.js';
       if (dirty) recompute();
       stepLineup(dt);
       mapView.setSurfer(me.x, me.y, mouse.drag && mouse.drag.type === 'me' ? 0.6 : waterLift(me.x, me.y), me.heading, me.paddling, clock, dt);
+      if (surfView) surfCam(dt);
       mapView.render(clock);
       drawLineup();
     } else {
@@ -1038,6 +1049,7 @@ import { createMapView } from './mapview.js';
       });
   } catch (e) { /* fine */ }
   if (params.get('tilt')) cam.tilt = parseFloat(params.get('tilt')); // debug
+  const SURF0 = params.get('surf'); // debug: start in the surfer view. surf=back looks over the shoulder
   if (params.get('yaw')) cam.yaw = parseFloat(params.get('yaw'));
   if (params.get('zoom')) cam.zoom = parseFloat(params.get('zoom'));
   if (params.get('at')) {
@@ -1098,7 +1110,35 @@ import { createMapView } from './mapview.js';
     cam.ph += up - (along || 0) * Math.sin(p);
     showCam(true);
   }
+  // ---- Surfer view: down in the water, just behind your own shoulder, facing the beach ----
+  let surfView = false, surfYaw = 180, surfLook = 0, surfH = 3;
+  function setSurfView(on) {
+    on = on && mode === 'lineup';
+    if (on && camMode) setCamMode(false);
+    surfView = on;
+    sel = null;
+    mouse.drag = null;
+    if (on) {
+      surfYaw = (Math.atan2(S.sample(sim.sw1.dx, me.x, me.y), S.sample(sim.sw1.dy, me.x, me.y)) * 180) / Math.PI;
+      surfLook = 0;
+      surfH = 3;
+    } else showCam();
+    shownMode = ''; // redraw the key hints
+  }
+  function surfCam(dt) {
+    // which way the waves are going here is which way the beach is
+    const want = (Math.atan2(S.sample(sim.sw1.dx, me.x, me.y), S.sample(sim.sw1.dy, me.x, me.y)) * 180) / Math.PI;
+    surfYaw += ((((want - surfYaw) % 360) + 540) % 360 - 180) * Math.min(1, dt * 2);
+    surfLook += ((keys.q ? 1 : 0) - surfLook) * Math.min(1, dt * 7); // hold Q: look back at what is coming
+    const yaw = surfYaw + 180 * surfLook, ya = (yaw * Math.PI) / 180;
+    const cx = me.x - Math.sin(ya) * 8.5, cy = me.y - Math.cos(ya) * 8.5;
+    // ride over whatever water is under the camera or the surfer, whichever is higher
+    const top = Math.max(waterLift(me.x, me.y), S.sample(sim.h, cx, cy) > 0 ? waterLift(cx, cy) : 0) * mapView.vex();
+    surfH += (top + 2.6 - surfH) * Math.min(1, dt * 6);
+    mapView.setView(5, yaw, 0, { x: cx, y: cy, h: surfH });
+  }
   function setCamMode(on) {
+    if (on && surfView) setSurfView(false);
     camMode = on && mode === 'lineup';
     camDrag = null;
     mouse.drag = null;
@@ -1203,6 +1243,10 @@ import { createMapView } from './mapview.js';
       stepRideMode(1 / 60);
       for (const q of fx.trail) q.y += ride.c / 60;
     }
+  }
+  if (SURF0 !== null && !AUTO) {
+    setSurfView(true);
+    if (SURF0 === 'back') keys.q = true, (surfLook = 1);
   }
   window.__swell = { get mode() { return mode; }, get ride() { return ride; }, get sim() { return sim; }, me, inputs, session };
   window.requestAnimationFrame(frame);

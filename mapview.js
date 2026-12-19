@@ -1059,5 +1059,5 @@ export function createMapView(canvas) {
     const t = -camera.position.y / ray.y;
     return [camera.position.x + ray.x * t, -(camera.position.z + ray.z * t)];
   }
-  return { setSim, resize, render, setView, viewInfo, setSurfer, project, unproject };
+  return { setSim, resize, render, setView, viewInfo, setSurfer, project, unproject, vex: () => U.uVex.value };
 }
