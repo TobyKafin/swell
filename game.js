@@ -547,7 +547,7 @@ import { createMapView } from './mapview.js';
       const k = e.deltaMode === 1 ? 16 : 1; // a mouse wheel counts in lines
       // a trackpad pinch arrives as ctrl + wheel: move along the line of sight
       if (e.ctrlKey || e.metaKey) flyBy(0, 0, 0, -e.deltaY * k * 0.012 * Math.max(15, cam.ph) * 1.5);
-      else lookBy(e.deltaX * k * 0.12, e.deltaY * k * 0.12); // two fingers look around
+      else lookBy(-e.deltaX * k * 0.12, -e.deltaY * k * 0.12); // two fingers look around: the view goes the way the fingers go
       return;
     }
     const hit = grabAt(mouse.x, mouse.y);
