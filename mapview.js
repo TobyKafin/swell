@@ -906,7 +906,7 @@ export function createMapView(canvas) {
     // Haze toward the horizon. On a foggy day, fog a few hundred meters off instead: thick
     // seen from the bluff, thinner from high above, or the map would be a white sheet.
     const fk = 1 - Math.pow(1 - U.uFogK.value, 3), ch = camera.position.y; // a little fog goes a long way
-    U.uFog.value.set(d0 * 1.3 * (1 - fk) + (20 + ch * 0.6) * fk, d0 * 4.2 * (1 - fk) + (420 + ch * 2.0) * fk);
+    U.uFog.value.set(d0 * 1.3 * (1 - fk) + (20 + ch * 0.6) * fk, d0 * 4.2 * (1 - fk) + (420 + ch * 2.0 + (free ? 0 : Math.max(0, dist - 300) * 1.5)) * fk); // pulled back, the fog backs off too
     camera.updateMatrixWorld();
     cur = { px: camera.position.x, py: -camera.position.z, h: camera.position.y, zoom, big: ex(BIG) };
   }
@@ -955,7 +955,9 @@ export function createMapView(canvas) {
   function setZoom(z) {
     if (z === zoom) return;
     zoom = z;
-    U.uVex.value = ex(BIG) * TALL;
+    // The surfer swells to BIG times life size zoomed out, to stay visible. The waves do not
+    // follow them all the way up: they gain a fifth of that and no more.
+    U.uVex.value = TALL * (1 + 0.2 * (ex(BIG) - 1));
     surfer.scale.setScalar(ex(BIG));
   }
   // freeAt = { x, y, h } switches to the fly camera. Otherwise it circles the surfer.
