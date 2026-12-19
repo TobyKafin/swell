@@ -57,6 +57,7 @@ import { createMapView } from './mapview.js';
     ['wind', 'windKt', (v) => v + ' kt'],
     ['windDir', 'windDeg', (v) => S.windName(99, v)],
     ['tide', 'tide', (t) => (t < -0.6 ? 'low' : t < -0.2 ? 'lowish' : t <= 0.2 ? 'mid' : t <= 0.6 ? 'highish' : 'high')],
+    ['fog', 'fog', (v) => (v < 0.05 ? 'clear' : v < 0.35 ? 'hazy' : v < 0.7 ? 'foggy' : 'socked in')],
     ['slope', 'slope', (v) => v.toFixed(1) + ' %'],
     ['barH', 'barH', (v) => (v < 0.05 ? 'none' : v.toFixed(1) + ' m')],
     ['barD', 'barD', (v) => v + ' m out'],
@@ -71,6 +72,7 @@ import { createMapView } from './mapview.js';
     return s;
   }
   function syncControls() {
+    if (typeof inputs.fog !== 'number') inputs.fog = 0; // presets and old saved coasts are clear unless they say otherwise
     for (const [id, key, fmt] of FIELDS) {
       $(id).value = inputs[key];
       $(id + 'Val').textContent = fmt(inputs[key]);

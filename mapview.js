@@ -397,7 +397,7 @@ export function createMapView(canvas) {
     uOut1: { value: new THREE.Vector2() }, uOut2: { value: new THREE.Vector2() }, uCell: { value: new THREE.Vector3(1 / NX, 1 / NY, S.GRID.DX) },
     uTime: { value: 0 }, uW1: { value: 1 }, uW2: { value: 1 }, uHas2: { value: 0 }, uGrp: { value: 0 }, uN1: { value: 8 },
     uWind: { value: 0 }, uChop: { value: 0 }, uLine: { value: 1 }, uWindDir: { value: new THREE.Vector2(0, 1) },
-    uVex: { value: BIG }, uVexLand: { value: 1 }, uClear: { value: 1 }, uFog: { value: new THREE.Vector2(700, 3200) },
+    uVex: { value: BIG }, uVexLand: { value: 1 }, uClear: { value: 1 }, uFogK: { value: 0 }, uFog: { value: new THREE.Vector2(700, 3200) },
     uSky: { value: new THREE.Color() }, uSun: { value: new THREE.Vector3(-0.5, 0.78, 0.38).normalize() },
   };
 
@@ -436,7 +436,7 @@ export function createMapView(canvas) {
     new THREE.ShaderMaterial({
       uniforms: U, side: THREE.BackSide, depthWrite: false,
       vertexShader: 'varying vec3 vD; void main() { vD = position; gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0); }',
-      fragmentShader: `uniform vec3 uSky; varying vec3 vD;
+      fragmentShader: `uniform vec3 uSky; uniform float uFogK; varying vec3 vD;
         void main() {
           vec3 d = normalize(vD);
           // the sun sits on the horizon straight out to sea, and throws rays
@@ -450,6 +450,10 @@ export function createMapView(canvas) {
           c = mix(uSky, c, smoothstep(0.0, 0.07, d.y) * 0.85 + 0.15 * (1.0 - smoothstep(0.2, 0.6, r)));
           c = mix(c, vec3(0.13, 0.10, 0.09), (1.0 - smoothstep(0.002, 0.005, abs(r - 0.052))) * 0.8);
           c = mix(c, vec3(1.0, 0.93, 0.62), 1.0 - smoothstep(0.047, 0.051, r));
+          // fog: the sunburst goes, and what is left is a pale disc in a bright grey sky
+          vec3 f = mix(uSky, vec3(0.90, 0.92, 0.91), smoothstep(0.0, 0.6, d.y));
+          f = mix(f, vec3(0.98, 0.97, 0.90), (1.0 - smoothstep(0.03, 0.16, r)) * 0.8);
+          c = mix(c, f, smoothstep(0.0, 0.6, uFogK));
           gl_FragColor = vec4(c, 1.0);
         }`,
     })
@@ -716,7 +720,7 @@ export function createMapView(canvas) {
     // far enough back that the whole simulated area fits, whichever way the window is shaped
     let dist = Math.max(LY / 2 / half, (LX / 2 + 4) / (camera.aspect * half));
     dist *= 1 + 0.3 * Math.abs(Math.sin(ya)); // seen on the diagonal the map is wider
-    U.uFog.value.set(dist * 1.3, dist * 4.2); // haze toward the horizon
+    const d0 = dist;
     // tilted, the near ground looms large, so aim further out to sea to keep the land from filling the frame
     // zoomed in, the camera follows the surfer instead of the middle of the map
     const f = Math.min(1, (zoom - 1) / 1.2);
@@ -736,6 +740,10 @@ export function createMapView(canvas) {
       camera.up.set(Math.sin(th) * sn, Math.cos(th) + 1e-4, -Math.sin(th) * cs);
       camera.lookAt(tx, 0, -ty);
     }
+    // Haze toward the horizon. On a foggy day, fog a few hundred meters off instead: thick
+    // seen from the bluff, thinner from high above, or the map would be a white sheet.
+    const fk = 1 - Math.pow(1 - U.uFogK.value, 3), ch = camera.position.y; // a little fog goes a long way
+    U.uFog.value.set(d0 * 1.3 * (1 - fk) + (20 + ch * 0.6) * fk, d0 * 4.2 * (1 - fk) + (420 + ch * 2.0) * fk);
     camera.updateMatrixWorld();
     cur = { px: camera.position.x, py: -camera.position.z, h: camera.position.y, zoom, big: ex(BIG) };
   }
@@ -766,8 +774,11 @@ export function createMapView(canvas) {
     const wa = (sim.inp.windDeg * Math.PI) / 180;
     U.uWindDir.value.set(Math.sin(wa), Math.cos(wa));
     U.uSky.value.setRGB(0.99, 0.85, 0.58).lerp(new THREE.Color().setRGB(0.78, 0.76, 0.70), Math.min(1, sim.chop * 1.2)); // evening haze
+    U.uFogK.value = Math.max(0, Math.min(1, sim.inp.fog || 0));
+    U.uSky.value.lerp(new THREE.Color().setRGB(0.80, 0.83, 0.83), Math.min(1, U.uFogK.value * 1.6)); // fog is grey, whatever the hour
     placeProps(sim);
     renderer.setClearColor(U.uSky.value, 1);
+    placeCamera();
   }
   function resize(w, h) {
     vw = w;

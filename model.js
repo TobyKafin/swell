@@ -63,20 +63,20 @@
   };
   // A North Coast setup: a narrow cove between two rocky heads, a reef in the mouth, sea stacks.
   SPOTS.mendo = {
-    // The two heads reach well out past the beach, so the cove is a proper pocket.
-    // The whole thing sits close to the back of the map to leave deep water outside it.
-    shore: [[-200, 132], [-135, 138], [-104, 204], [-84, 214], [-66, 128], [-47, 64], [0, 40], [47, 64], [66, 128], [84, 214], [104, 204], [135, 138], [200, 132]].map(([x, y]) => ({ x, y, slope: 4 })),
+    // Two heads reaching well out past the beach, about 200 m apart, with a pocket beach
+    // at the back. The whole thing sits close to the back of the map to leave deep water outside.
+    shore: [[-200, 132], [-155, 138], [-128, 204], [-108, 214], [-90, 128], [-66, 64], [0, 40], [66, 64], [90, 128], [108, 214], [128, 204], [155, 138], [200, 132]].map(([x, y]) => ({ x, y, slope: 4 })),
     slope: 4, barH: 0, barD: 70, barGap: 150,
     features: [
-      { type: 'reef', x: 0, y: 205, r: 30, w: 18, ang: -15, depth: 1.0 }, // in the mouth, between the heads
-      { type: 'rocks', x: -124, y: 238, r: 16, w: 11, ang: 30, hgt: 8 },
-      { type: 'rocks', x: -98, y: 252, r: 8, w: 6, ang: 0, hgt: 4.5 },
-      { type: 'rocks', x: 118, y: 240, r: 10, w: 8, ang: -20, hgt: 5 },
+      { type: 'reef', x: -35, y: 170, r: 32, w: 20, ang: -25, depth: 1.6 }, // inside the mouth, off centre: the wave peels across the cove
+      { type: 'rocks', x: -148, y: 238, r: 16, w: 11, ang: 30, hgt: 8 },
+      { type: 'rocks', x: -122, y: 252, r: 8, w: 6, ang: 0, hgt: 4.5 },
+      { type: 'rocks', x: 142, y: 240, r: 10, w: 8, ang: -20, hgt: 5 },
     ],
   };
   const CALM = { swell2Ft: 0, period2: 8, dir2Deg: -25, group: 0.7 };
   const PRESETS = {
-    mendo: Object.assign({}, SPOTS.mendo, CALM, { swellFt: 6, period: 15, dirDeg: 14, windKt: 4, windDeg: 0, tide: -0.2 }),
+    mendo: Object.assign({}, SPOTS.mendo, CALM, { swellFt: 6, period: 15, dirDeg: 14, windKt: 4, windDeg: 0, tide: -0.2, fog: 0.7 }),
     glassy: Object.assign({}, SPOTS.point, CALM, { swellFt: 4, period: 14, dirDeg: 15, windKt: 3, windDeg: 0, tide: 0 }),
     reef: Object.assign({}, SPOTS.reef, CALM, { swellFt: 5, period: 16, dirDeg: 5, windKt: 10, windDeg: 0, tide: -0.4 }),
     bars: Object.assign({}, SPOTS.beach, CALM, { swellFt: 3.5, period: 11, dirDeg: -8, windKt: 6, windDeg: 20, tide: 0, swell2Ft: 1.5, period2: 8, dir2Deg: 25 }),
