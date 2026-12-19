@@ -617,7 +617,11 @@
     r.q = Math.max(r.q, 0.3);
 
     const vs = r.q * Math.cos(r.th);
-    const vy = r.c + r.q * Math.sin(r.th);
+    // Water runs up the face and carries you with it. On the real wave that carrying fades out
+    // near the top: the water there is going over, not up. So the wave no longer floats you off
+    // the back on its own. To go over the top you have to point up it and mean it.
+    const lift = r.world ? 1 - 0.85 * clamp((r.y / faceLen(r, r.s) - 0.72) / 0.25, 0, 1) : 1;
+    const vy = r.c * lift + r.q * Math.sin(r.th);
     r.s += vs * dt;
     r.y += vy * dt;
     r.vs = vs;
@@ -658,7 +662,7 @@
     let reason = null;
     if (d < -(0.8 + 0.3 * r.Hb)) reason = 'foam';
     else if (r.B > 0 && d >= 0 && d < r.B * 0.5 && u > 0.93) reason = 'lip';
-    else if (u > 1.08) reason = 'kickout';
+    else if (u > (r.world ? 1.15 : 1.08)) reason = 'kickout';
     else if (r.s >= r.len) reason = 'made';
     else if (r.y < -3 * r.Ymax) reason = 'outran';
     if (reason) {

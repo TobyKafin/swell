@@ -201,7 +201,7 @@ import { createMapView } from './mapview.js';
   let clock = 0;
 
   // ---- Lineup ----------------------------------------------------------------------
-  const me = { x: 0, y: 150, push: 0, px: 0, py: 0, lastN: null, heading: Math.PI / 2, paddling: false, v: 0 };
+  const me = { x: 0, y: 150, push: 0, px: 0, py: 0, lastN: null, heading: Math.PI / 2, paddling: false, v: 0, vb: 0, turnV: 0 };
   let msg = '', msgT = 0;
   const say = (t) => {
     msg = t;
@@ -253,11 +253,16 @@ import { createMapView } from './mapview.js';
     let kx = (kRight() ? sp : 0) - (kLeft() ? sp : 0), ky = (kUp() ? sp : 0) - (kDown() ? sp : 0);
     if (surfView) {
       // Paddling for the beach takes a couple of seconds to get going, and that speed is what catches waves.
+      // And you steer like a person on a board: A and D turn you, W goes the way you point, S backs up.
       if (kUp() && !kDown()) me.v += (S.PADDLE_MAX * 1.12 - me.v) * dt * 0.8;
+      else if (kDown()) me.v += (-0.9 - me.v) * Math.min(1, dt * 2);
       else me.v -= me.v * Math.min(1, dt * 1.6);
       me.v = Math.min(me.v, S.PADDLE_MAX);
-      if (ky >= 0) ky = me.v;
-    } else me.v = 0;
+      const turn = (kRight() ? 1 : 0) - (kLeft() ? 1 : 0);
+      me.turnV += (turn * 1.9 - me.turnV) * Math.min(1, dt * 7);
+      me.heading -= me.turnV * dt;
+      kx = ky = 0;
+    } else me.v = me.vb = 0;
     if (camMode) {
       // the keys fly the camera, and the surfer sits and waits
       const v = Math.max(10, cam.ph * 1.3) * dt; // faster the higher you are
@@ -272,10 +277,18 @@ import { createMapView } from './mapview.js';
     // in the water, "up the screen" is toward the beach, even while you look back over your shoulder
     const ya = ((surfView ? surfYaw : cam.yaw) * Math.PI) / 180;
     let vx = kx * Math.cos(ya) + ky * Math.sin(ya), vy = ky * Math.cos(ya) - kx * Math.sin(ya);
-    me.paddling = surfView ? !!(kx || kUp() || kDown()) : !!(kx || ky);
-    // paddling, face where you are going. Waiting, face the waves. In the water, face the beach, ready.
-    if (me.paddling && !(surfView && !kDown() && Math.abs(kx) < 0.01 && me.v < 0.3)) me.heading = Math.atan2(vy, vx);
-    else if (surfView) me.heading = Math.atan2(S.sample(sim.sw1.dy, me.x, me.y), S.sample(sim.sw1.dx, me.x, me.y));
+    if (surfView) {
+      vx = Math.cos(me.heading) * me.v;
+      vy = Math.sin(me.heading) * me.v;
+      // what catches a wave is how fast you are going the way it is going
+      me.vb = Math.max(0, vx * S.sample(sim.sw1.dx, me.x, me.y) + vy * S.sample(sim.sw1.dy, me.x, me.y));
+    }
+    me.paddling = surfView ? !!(kUp() || kDown()) : !!(kx || ky);
+    // From above: paddling, face where you are going, and waiting, face the waves.
+    // In the water you face wherever you turned yourself.
+    if (surfView) {
+      // nothing to do: A and D already turned you
+    } else if (me.paddling) me.heading = Math.atan2(vy, vx);
     else me.heading = Math.atan2(-S.sample(sim.sw1.dy, me.x, me.y), -S.sample(sim.sw1.dx, me.x, me.y));
     if (me.push > 0) {
       me.push -= dt;
@@ -311,14 +324,14 @@ import { createMapView } from './mapview.js';
     small: 'There is not enough wave there to stand up on.',
     early: 'Too early. It has not picked you up yet.',
     late: 'Too late. It slid out from under you.',
-    slow: 'Not enough speed. Start paddling sooner: hold W.',
+    slow: 'Not enough speed toward the beach. Point at it and start paddling sooner.',
   };
   function tryCatch() {
     if (!surfView) {
       setSurfView(true);
       return say('Hold W to paddle for the beach. Space to pop up as the wave lifts you. Q looks back.');
     }
-    const p = S.popUp(sim, me.x, me.y, clock, me.v);
+    const p = S.popUp(sim, me.x, me.y, clock, me.vb);
     if (p.why === 'pitched') {
       // up too late on a steep one: over the falls, and the whitewater takes you for a walk
       session.wipeouts++;
@@ -803,15 +816,15 @@ import { createMapView } from './mapview.js';
       // Two gauges. Top: how fast you are paddling, with a tick at what this wave asks for.
       // Bottom: the face of the wave passing under you, foot to crest, with the stretch you
       // can stand up on in green and a marker for where you are on it.
-      const p = S.popUp(sim, me.x, me.y, clock, me.v);
+      const p = S.popUp(sim, me.x, me.y, clock, me.vb);
       const gw = 240, gx = W / 2 - gw / 2 - 100, gy = 40; // top middle, clear of the surfer
       panel(gx - 12, gy - 22, gw + 24, 76);
       const alive = p.steep >= 0.72 && p.steep <= 1.06;
-      hudText('paddle', gx, gy - 6, 10, '#8fb3ba', 'left');
+      hudText('speed toward the beach', gx, gy - 6, 10, '#8fb3ba', 'left');
       ctx.fillStyle = 'rgba(255,255,255,0.16)';
       ctx.fillRect(gx, gy, gw, 8);
-      ctx.fillStyle = me.v >= p.need ? '#8ff0b2' : '#ffd76a';
-      ctx.fillRect(gx, gy, (gw * me.v) / S.PADDLE_MAX, 8);
+      ctx.fillStyle = me.vb >= p.need ? '#8ff0b2' : '#ffd76a';
+      ctx.fillRect(gx, gy, (gw * me.vb) / S.PADDLE_MAX, 8);
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(gx + (gw * p.need) / S.PADDLE_MAX - 1, gy - 3, 2, 14);
       hudText('the wave', gx, gy + 28, 10, '#8fb3ba', 'left');
@@ -832,9 +845,11 @@ import { createMapView } from './mapview.js';
         hudText('POP UP!', W / 2, H * 0.3, 44, '#8ff0b2', 'center', true);
         ctx.globalAlpha = 1;
         hudText('Space', W / 2, H * 0.3 + 24, 15, '#ffffff', 'center', true);
-      } else if (coming && me.v < p.need) {
-        hudText('PADDLE', W / 2, H * 0.3, 34, '#ffd76a', 'center', true);
-        hudText('hold W', W / 2, H * 0.3 + 22, 14, '#ffffff', 'center', true);
+      } else if (coming && me.vb < p.need) {
+        // paddling hard but across the wave does not count: say so
+        const askew = me.v > p.need;
+        hudText(askew ? 'POINT AT THE BEACH' : 'PADDLE', W / 2, H * 0.3, askew ? 26 : 34, '#ffd76a', 'center', true);
+        hudText(askew ? 'A or D to turn' : 'hold W', W / 2, H * 0.3 + 22, 14, '#ffffff', 'center', true);
       } else if (coming) hudText('wait for it...', W / 2, H * 0.3, 20, '#ffffff', 'center', true);
     }
 
@@ -985,6 +1000,22 @@ import { createMapView } from './mapview.js';
     hudText((r.q * 2.237).toFixed(0) + ' mph', 16, 96, 13, '#eaf7f8', 'left');
     hudText((r.Hb / S.FT).toFixed(1) + ' ft face, going ' + (flip ? 'left' : 'right'), 16, 114, 13, '#eaf7f8', 'left');
     if (r.world) {
+      // Where you are on the face, foot to lip. The wave is hard to read from in front of it,
+      // so this says it plainly: the red cap is over the back, and you are the yellow mark.
+      const gh = Math.min(220, H * 0.36), gx = W - 34, gy = H / 2 - gh / 2, top = 1.15;
+      const at = (u) => gy + gh * (1 - clamp(u, 0, top) / top);
+      panel(gx - 30, gy - 24, 56, gh + 48);
+      hudText('lip', gx, gy - 8, 10, '#8fb3ba', 'center');
+      hudText('foot', gx, gy + gh + 16, 10, '#8fb3ba', 'center');
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      ctx.fillRect(gx - 4, gy, 8, gh);
+      ctx.fillStyle = 'rgba(143,240,178,0.75)'; // the fast part of the face
+      ctx.fillRect(gx - 4, at(0.9), 8, at(0.35) - at(0.9));
+      ctx.fillStyle = '#ff7d6a'; // over the back
+      ctx.fillRect(gx - 4, at(top), 8, at(1.0) - at(top));
+      ctx.fillStyle = '#ffd76a';
+      ctx.fillRect(gx - 12, at(r.u || 0) - 2, 24, 4);
+      if ((r.u || 0) > 0.97) hudText('going over the back: S', W / 2, H * 0.2, 18, '#ff9d8a', 'center', true);
       const cd = r.curl || 0;
       hudText(cd < 1 ? 'the curl is on you' : cd > 14 ? 'way out in front. Slow down: A or D' : 'curl ' + cd.toFixed(0) + ' m behind', 16, 132, 13, cd < 1 ? '#ff9d8a' : cd > 14 ? '#ffd76a' : '#8ff0b2', 'left');
       return;
@@ -1097,7 +1128,7 @@ import { createMapView } from './mapview.js';
   const KEYS = {
     lineup: [['W A S D', 'paddle'], ['F', 'get in the water'], ['C', 'move the camera'], ['Drag', 'move a dot, or yourself'], ['Double-click', 'add a shore point'], ['Right-click', 'delete']],
     ride: [['W', 'up the face'], ['S', 'down the face'], ['A or D', 'slow down, let the curl catch up']],
-    surf: [['W', 'paddle for the beach'], ['Space', 'pop up'], ['Q', 'look back'], ['A S D', 'shuffle about'], ['F', 'back to the map']],
+    surf: [['W', 'paddle'], ['A D', 'turn'], ['S', 'back up'], ['Space', 'pop up'], ['Q', 'look back'], ['F', 'back to the map']],
     wipeout: [],
     summary: [['Space', 'paddle back out']],
     camera: [['W A S D', 'move'], ['Two fingers', 'look around'], ['Space', 'up'], ['Shift', 'down'], ['Pinch', 'closer, further'], ['Q E', 'turn'], ['C', 'done']],
@@ -1286,6 +1317,8 @@ import { createMapView } from './mapview.js';
     sel = null;
     mouse.drag = null;
     if (on) {
+      me.heading = Math.atan2(S.sample(sim.sw1.dy, me.x, me.y), S.sample(sim.sw1.dx, me.x, me.y)); // facing the beach
+      me.turnV = 0;
       surfYaw = (Math.atan2(S.sample(sim.sw1.dx, me.x, me.y), S.sample(sim.sw1.dy, me.x, me.y)) * 180) / Math.PI;
       surfLook = 0;
       surfSnap = true; // start where the camera belongs, do not drift there
@@ -1293,9 +1326,9 @@ import { createMapView } from './mapview.js';
     shownMode = ''; // redraw the key hints
   }
   function surfCam(dt) {
-    // which way the waves are going here is which way the beach is
-    const want = (Math.atan2(S.sample(sim.sw1.dx, me.x, me.y), S.sample(sim.sw1.dy, me.x, me.y)) * 180) / Math.PI;
-    surfYaw += ((((want - surfYaw) % 360) + 540) % 360 - 180) * Math.min(1, dt * 2);
+    // the camera sits behind the surfer and looks the way they point
+    const want = (Math.atan2(Math.cos(me.heading), Math.sin(me.heading)) * 180) / Math.PI;
+    surfYaw += ((((want - surfYaw) % 360) + 540) % 360 - 180) * (surfSnap ? 1 : Math.min(1, dt * 5));
     surfLook += ((keys.q ? 1 : 0) - surfLook) * Math.min(1, dt * 7); // hold Q: look back at what is coming
     const yaw = surfYaw + 180 * surfLook, ya = (yaw * Math.PI) / 180;
     const cx = me.x - Math.sin(ya) * 8.5, cy = me.y - Math.cos(ya) * 8.5;
