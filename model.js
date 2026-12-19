@@ -558,6 +558,34 @@
     return r;
   }
 
+  // Standing up. A wave gives you a short stretch of its face to get to your feet on, and
+  // you have to be moving when it arrives. x, y: where you are. speed: how fast you are
+  // paddling toward the beach, m/s. Returns { ok, why, n, m, steep, u, need, lo, hi, quality }.
+  // u is where on the face you are: 0 at its foot, 1 at the crest. A soft wave is forgiving
+  // about when but wants real paddling. A steep one will take anybody, for about a second.
+  const PADDLE_MAX = 2.2;
+  function popUp(sim, x, y, clock, speed) {
+    const sw = sim.sw1, ph = sw.w * (clock - sample(sw.T, x, y));
+    const n = Math.round(ph / 6.2832), loc = ph - n * 6.2832; // loc < 0: the crest has not reached you yet
+    const m = waveAt(sim, x, y, n), steep = m / Math.max(sample(sim.M, x, y), 0.02);
+    const u = (loc + 1.3) / 1.3;
+    const t = clamp((steep - 0.72) / 0.28, 0, 1); // 0 barely catchable, 1 about to throw
+    const r = { ok: false, why: '', n, m, steep, u, need: 1.8 - 1.0 * t, lo: 0.25 + 0.25 * t, hi: 0.92 - 0.17 * t, quality: 0 };
+    const fail = (why) => ((r.why = why), r);
+    if (u < 0 || u > 1.6) return fail('flat'); // between waves
+    if (steep > 1.06) return fail('broken');
+    if (steep < 0.72) return fail('soft');
+    if (m * sample(sw.Hs, x, y) < 0.25) return fail('small');
+    if (u > 1.04) return fail('gone'); // the crest is past you
+    if (u < r.lo) return fail('early');
+    if (u > r.hi) return fail(t > 0.55 ? 'pitched' : 'late');
+    if (speed < r.need) return fail('slow');
+    const mid = (r.lo + r.hi) / 2, half = (r.hi - r.lo) / 2;
+    r.quality = clamp(0.6 * (1 - Math.abs(u - mid) / half) + 0.4 * clamp((speed - r.need) / (PADDLE_MAX - r.need), 0, 1), 0, 1);
+    r.ok = true;
+    return r;
+  }
+
   // inp: { up, down, stall }. Returns a list of events for the UI.
   function stepRide(r, dt, inp, rand) {
     rand = rand || Math.random;
@@ -638,6 +666,6 @@
 
   return {
     G, FT, GAM, GRID, SPOTS, PRESETS, FEATURE_DEFAULTS, clamp, sizeName, windName, shoreY, shoreSlope, buildSim, sample, setMult, waveAt,
-    rideCondAt, bestSpot, report, faceLen, slopeAt, createRide, stepRide,
+    rideCondAt, bestSpot, report, faceLen, slopeAt, createRide, stepRide, popUp, PADDLE_MAX,
   };
 });

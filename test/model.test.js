@@ -54,7 +54,29 @@ for (const [name, inp] of Object.entries(S.PRESETS)) {
     console.log(`   ${label.padEnd(10)} ${JSON.stringify(outcomes)} avg ${(pct * 100).toFixed(0)}% of wave`);
   }
 }
+// Popping up: at the best peak of the home break, sweep a few wave periods in small steps.
+// Paddling flat out there must be a window to stand up in, between a quarter second and
+// three seconds long. Sitting still there must be none unless the wave is about to throw.
+{
+  const sim = S.buildSim(JSON.parse(JSON.stringify(S.PRESETS.mendo)));
+  const c = S.bestSpot(sim), dt = 0.02, span = sim.inp.period * 6;
+  let fast = 0, still = 0, best = 0, whys = {};
+  for (let k = 0, run = 0, runS = 0; k * dt < span; k++) {
+    const a = S.popUp(sim, c.x, c.y, 40 + k * dt, S.PADDLE_MAX), b = S.popUp(sim, c.x, c.y, 40 + k * dt, 0);
+    whys[a.ok ? 'ok' : a.why] = (whys[a.ok ? 'ok' : a.why] || 0) + 1;
+    run = a.ok ? run + dt : 0;
+    runS = b.ok ? runS + dt : 0;
+    fast = Math.max(fast, run);
+    still = Math.max(still, runS);
+    best = Math.max(best, a.quality);
+  }
+  console.log(`pop-up   at the home peak: window ${fast.toFixed(2)}s paddling flat out, ${still.toFixed(2)}s sitting still, best quality ${best.toFixed(2)}  ${JSON.stringify(whys)}`);
+  if (!(fast > 0.25 && fast < 3) || still >= fast || best < 0.8) {
+    console.error('pop-up window is wrong');
+    failed = true;
+  }
+}
 if (failed) {
-  console.error('NaN in physics');
+  console.error('physics or pop-up check failed');
   process.exit(1);
 }

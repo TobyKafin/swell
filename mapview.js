@@ -899,11 +899,13 @@ export function createMapView(canvas) {
   inked(rig, 0.03);
   surfer.scale.setScalar(BIG);
   scene.add(surfer);
-  let pose = 0, face = Math.PI / 2;
+  let pose = 0, stroke = 0, face = Math.PI / 2;
   // x, y in meters. lift = water height there. heading = radians in the map plane.
   // paddling = lying down and stroking, otherwise sitting up and waiting.
-  function setSurfer(x, y, lift, heading, paddling, t, dt) {
-    pose += ((paddling ? 1 : 0) - pose) * Math.min(1, dt * 5);
+  // prone: lying on the board ready to go, whether or not the arms are working
+  function setSurfer(x, y, lift, heading, paddling, t, dt, prone) {
+    pose += ((paddling || prone ? 1 : 0) - pose) * Math.min(1, dt * 5);
+    stroke += ((paddling ? 1 : 0) - stroke) * Math.min(1, dt * 8);
     let d = heading - face;
     d = Math.atan2(Math.sin(d), Math.cos(d));
     face += d * Math.min(1, dt * 6);
@@ -926,7 +928,7 @@ export function createMapView(canvas) {
     hips.rotation.z = -1.32 * pose - 0.1 * sit;
     arms.forEach((a, i) => {
       // sitting: hands resting forward on the board. Paddling: alternate strokes.
-      a.rotation.z = 0.5 * sit + pose * (1.5 + 1.2 * Math.sin(t * 7 + i * Math.PI));
+      a.rotation.z = 0.5 * sit + pose * (1.5 + 1.2 * stroke * Math.sin(t * 7 + i * Math.PI));
       a.rotation.x = (i ? 1 : -1) * 0.3 * pose;
     });
     legs.forEach((l, i) => {
