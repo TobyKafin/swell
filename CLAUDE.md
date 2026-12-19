@@ -13,7 +13,7 @@ npm run build    # static bundle in dist/
 
 ## The look
 
-Stylized, like a hand-painted surf shop sign come to life, set in Northern California: flat bands of colour for depth, hard-edged whitewater, ink outlines on rocks, trees and figures (inside-out black hulls), a sunburst over the sea, dark bluffs with cypress, a leaning shack and a white dog on the beach, slate paint and cobalt tile in the sidebar, orange-to-red lettering. In `mapview.js` the `cut()` helper makes those hard edges. The physics and the numbers stay real; only the paint is cartoon. The ride view (`ride3d.js`) is still the older semi-realistic look. It is a homage, drawn from scratch. No real shop's name or logo goes in the game.
+Stylized, like a hand-painted surf shop sign come to life, set in Northern California: flat bands of colour for depth, hard-edged whitewater, ink outlines on rocks, trees and figures (inside-out black hulls), a sunburst over the sea, steep banded sandstone cliffs topped with wind-flagged cypress, a leaning shack and a white dog on the beach, slate paint and cobalt tile in the sidebar, orange-to-red lettering. In `mapview.js` the `cut()` helper makes those hard edges. The physics and the numbers stay real; only the paint is cartoon. The ride view (`ride3d.js`) is still the older semi-realistic look. It is a homage, drawn from scratch. No real shop's name or logo goes in the game.
 
 ## Layout
 

@@ -358,10 +358,19 @@ export function createMapView(canvas) {
     return g;
   };
   const blob = (x, y, z, sx, sy, sz) => tint(new THREE.SphereGeometry(1, 9, 6).scale(sx, sy, sz).translate(x, y, z), 0.09, 0.19, 0.12);
+  // Wind off the sea, all year. The trunk leans inland (+z here) and the canopy is
+  // combed out flat behind it in thin layers, longest at the top, like a flag.
+  const leanTo = (g, k) => {
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) + k * p.getY(i));
+    return g;
+  };
+  const bark = (g) => tint(g, 0.22, 0.17, 0.13);
   const treeGeo = new THREE.InstancedBufferGeometry().copy(
     mergeGeometries([
-      tint(new THREE.CylinderGeometry(0.25, 0.4, 2.2, 5).translate(0, 1.1, 0), 0.22, 0.17, 0.13),
-      blob(0.3, 2.5, 0, 2.3, 1.0, 2.0), blob(1.6, 3.0, 0.3, 1.7, 0.7, 1.4), blob(-0.9, 2.0, -0.3, 1.5, 0.8, 1.4), blob(0.2, 3.3, -0.2, 1.3, 0.6, 1.2), // flat-topped, pushed over by the wind
+      bark(leanTo(new THREE.CylinderGeometry(0.2, 0.36, 2.7, 5).translate(0, 1.35, 0), 0.5)),
+      bark(leanTo(new THREE.CylinderGeometry(0.1, 0.16, 1.5, 4).translate(0, 0.75, 0), 1.3).translate(0.15, 1.5, 0.75)), // a limb, reaching downwind
+      blob(0, 2.55, 1.1, 1.25, 0.42, 1.5), blob(-0.2, 2.95, 2.3, 1.45, 0.36, 2.2), blob(0.2, 3.3, 3.7, 1.1, 0.28, 1.9), blob(0, 3.5, 5.1, 0.65, 0.2, 1.1),
     ])
   );
   const NT = 3200, inst = new Float32Array(NT * 3);
@@ -384,8 +393,10 @@ export function createMapView(canvas) {
           float ok = step(h, 0.0) * step(8.0 + 5.0 * fbm(w * 0.012 + 60.0) + 1.9, el) * step(0.47, fbm(w * 0.02 + 30.0));
           // trees right in front of the lens step aside, so a low camera can still see the surf
           ok *= smoothstep(70.0, 110.0, distance(cameraPosition.xz, vec2(w.x, -w.y)));
-          float a = hash(w) * 0.9 - 0.45, ca = cos(a), sa = sin(a);
+          // they all lean the same way, give or take, and no two are the same height
+          float a = 0.25 + hash(w) * 0.6 - 0.3, ca = cos(a), sa = sin(a);
           vec3 q = position + normal * ${hull ? '0.13' : '0.0'}; // the hull is the tree, a little fatter, inside out
+          q.y *= 0.6 + 0.4 * hash(w + 7.0);
           vec3 p = vec3(q.x * ca - q.z * sa, q.y, q.x * sa + q.z * ca) * aInst.z * ok;
           vP = vec3(w.x, el * uVexLand, -w.y) + p;
           vN = vec3(normal.x * ca - normal.z * sa, normal.y, normal.x * sa + normal.z * ca);
