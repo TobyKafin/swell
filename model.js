@@ -108,9 +108,10 @@
     river: { pts: [[78, -30, 17, 2.5], [54, 4, 16, 2.3], [38, 42, 16, 2.0], [29, 80, 14, 1.8], [25, 106, 13, 1.6], [16, 136, 15, 1.6]], flow: 0.9 },
     bridge: { x0: 6, y0: 12, x1: 186, y1: 6, h: 17 },
     view: { px: 50, py: -200, ph: 185, tilt: 33, yaw: 0, follow: false },
+    deepEdge: true, // the north head is close to the top of the map
     home: { x: 10, y: 190, r: 50 },
     features: [{ type: 'bar', x: 10, y: 178, r: 55, w: 38, ang: 20, depth: 1.5 }].concat( // the river's bar, fanned out off the mouth
-      [[-14, 154, 6, 5, 20, 3], [-56, 146, 5, 4, -10, 2.5], [-100, 214, 7, 5, 30, 4], [-112, 236, 8, 6, 30, 4.5], [-150, 240, 6, 4, 60, 3.5], [-186, 238, 7, 5, 10, 4], [-84, 158, 4, 3, 0, 2], [128, 300, 6, 4, 10, 3], [150, 310, 7, 5, 30, 3.5]]
+      [[-14, 154, 6, 5, 20, 3], [-56, 146, 5, 4, -10, 2.5], [-100, 214, 7, 5, 30, 4], [-112, 236, 8, 6, 30, 4.5], [-150, 240, 6, 4, 60, 3.5], [-186, 238, 7, 5, 10, 4], [-84, 158, 4, 3, 0, 2], [122, 296, 6, 4, 10, 3], [146, 302, 5, 4, 30, 3]]
         .map(([x, y, r, w, ang, hgt]) => ({ type: 'rocks', x, y, r, w, ang, hgt }))),
   };
   const CALM = { swell2Ft: 0, period2: 8, dir2Deg: -25, group: 0.7 };
@@ -340,6 +341,18 @@
         // oblige. This one does, so that shaping the coast and setting the tide are separate jobs.)
         h[k0] = hh > 0 ? hh + inp.tide * 0.9 * clamp(hh / 2, 0, 1) : hh;
       }
+    }
+    // Past the top of the map the sea is this top row carried on for ever. A headland near the
+    // edge leaves a shoal in that row, and the shoal becomes a trench of slow water running out
+    // to the horizon, with every swell line kinked over it. So the last forty meters of sea
+    // deepen to the deepest water in the row.
+    // (Only for a coast that asks, with `deepEdge`: the older coasts were tuned without it and
+    // their waves change if it is switched on.)
+    let deep = 0;
+    if (inp.deepEdge) for (let i = 0; i < NX; i++) deep = Math.max(deep, h[(NY - 1) * NX + i]);
+    for (let j = NY - 17; deep && j < NY; j++) {
+      const w = sstep(NY - 17, NY - 1, j);
+      for (let i = 0; i < NX; i++) if (h[j * NX + i] > 0) h[j * NX + i] = Math.max(h[j * NX + i], deep * w);
     }
     return { h, reef, rock, calm };
   }

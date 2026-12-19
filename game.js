@@ -732,7 +732,7 @@ import { createMapView } from './mapview.js';
         const f = inputs.features[d.i], mx = FEAT_MAX[f.type];
         if (d.type === 'feat') {
           f.x = Math.round(clamp(wx, GRID.X0 + 10, GRID.X0 + GRID.LX - 10));
-          f.y = Math.round(clamp(wy, 25, GRID.LY - 20));
+          f.y = Math.round(clamp(wy, 25, GRID.LY - 12));
         } else if (d.type === 'len') {
           // the long handle sets length and angle together
           f.r = Math.round(clamp(Math.hypot(wx - f.x, wy - f.y), 4, mx[0]));
