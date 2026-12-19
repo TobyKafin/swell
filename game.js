@@ -152,6 +152,7 @@ import { createMapView } from './mapview.js';
 
   // ---- Keys --------------------------------------------------------------------
   const keys = {};
+  const CAM_KEYS = ['q', 'e', 'r', 'f', '=', '+', '-'];
   const GAME_KEYS = [' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'];
   window.addEventListener('keydown', (e) => {
     const k = (e.key || '').toLowerCase();
@@ -160,7 +161,12 @@ import { createMapView } from './mapview.js';
       removeSel();
       return;
     }
-    if (GAME_KEYS.indexOf(k) < 0) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return; // leave browser shortcuts alone
+    if (mode === 'lineup' && (k === 'c' || (k === 'escape' && camMode))) {
+      e.preventDefault();
+      return setCamMode(k === 'c' ? !camMode : false);
+    }
+    if (GAME_KEYS.indexOf(k) < 0 && !(camMode && CAM_KEYS.indexOf(k) >= 0)) return;
     e.preventDefault();
     const act = document.activeElement;
     if (act && act !== document.body && act.blur) act.blur();
@@ -230,7 +236,19 @@ import { createMapView } from './mapview.js';
   function stepLineup(dt) {
     const sp = 4.5;
     // W is always "up the screen", whichever way the camera is turned
-    const kx = (kRight() ? sp : 0) - (kLeft() ? sp : 0), ky = (kUp() ? sp : 0) - (kDown() ? sp : 0);
+    let kx = (kRight() ? sp : 0) - (kLeft() ? sp : 0), ky = (kUp() ? sp : 0) - (kDown() ? sp : 0);
+    if (camMode) {
+      // the keys fly the camera, and the surfer sits and waits
+      if (kx || ky) panBy(Math.sign(kx) * H * 0.8 * dt, Math.sign(ky) * H * 0.8 * dt);
+      const turn = (keys.e ? 1 : 0) - (keys.q ? 1 : 0), nod = (keys.f ? 1 : 0) - (keys.r ? 1 : 0), zz = (keys['='] || keys['+'] ? 1 : 0) - (keys['-'] ? 1 : 0);
+      if (turn || nod || zz) {
+        cam.yaw += turn * 60 * dt;
+        cam.tilt += nod * 40 * dt;
+        cam.zoom *= Math.exp(zz * 1.2 * dt);
+        showCam(true);
+      }
+      kx = ky = 0;
+    }
     const ya = (cam.yaw * Math.PI) / 180;
     let vx = kx * Math.cos(ya) + ky * Math.sin(ya), vy = ky * Math.cos(ya) - kx * Math.sin(ya);
     me.paddling = !!(kx || ky);
@@ -292,7 +310,7 @@ import { createMapView } from './mapview.js';
   // ---- Editing the coast ---------------------------------------------------------------
   // sel is { type: 'shore' | 'feat', i }. mouse.drag is that, or a shape handle
   // { type: 'len' | 'wid', i } on the selected feature.
-  const mouse = { x: 0, y: 0, inside: false, drag: null };
+  const mouse = { x: 0, y: 0, x0: 0, y0: 0, inside: false, drag: null };
   let sel = null;
   const FEAT_NAME = { reef: 'Reef', bar: 'Sandbar', rocks: 'Rocks' };
   const FEAT_COLOR = { reef: '#ffb38a', bar: '#ffe9a8', rocks: '#d5dde2' };
@@ -415,8 +433,19 @@ import { createMapView } from './mapview.js';
     const r = canvas.getBoundingClientRect();
     mouse.x = e.clientX - r.left;
     mouse.y = e.clientY - r.top;
+    const mdx = mouse.x - mouse.x0, mdy = mouse.y - mouse.y0;
+    mouse.x0 = mouse.x;
+    mouse.y0 = mouse.y;
     mouse.inside = true;
     if (mode !== 'lineup') return;
+    if (camMode) {
+      if (camDrag && camDrag.orbit) {
+        cam.yaw -= mdx * 0.3;
+        cam.tilt += mdy * 0.25;
+        showCam(true);
+      } else if (camDrag) panBy(-mdx, mdy);
+      return;
+    }
     const d = mouse.drag;
     const wp = d ? mapView.unproject(mouse.x, mouse.y) : null;
     if (d && wp) {
@@ -459,6 +488,12 @@ import { createMapView } from './mapview.js';
     canvas.style.cursor = d ? 'grabbing' : overX ? 'pointer' : grabAt(mouse.x, mouse.y) ? 'grab' : 'default';
   });
   canvas.addEventListener('mousedown', (e) => {
+    if (mode === 'lineup' && camMode) {
+      // drag slides the map under you. Right-drag or Option-drag swings the camera around.
+      camDrag = { x: mouse.x, y: mouse.y, orbit: e.button === 2 || e.altKey };
+      e.preventDefault();
+      return;
+    }
     if (mode !== 'lineup' || e.button !== 0) return;
     const ds = deleteSpot();
     if (ds && Math.hypot(mouse.x - ds[0], mouse.y - ds[1]) < 10) {
@@ -476,6 +511,7 @@ import { createMapView } from './mapview.js';
     if (hit) e.preventDefault();
   });
   window.addEventListener('mouseup', () => {
+    camDrag = null;
     if (mouse.drag) renderInspector(); // show the numbers the drag ended on
     mouse.drag = null;
   });
@@ -485,6 +521,7 @@ import { createMapView } from './mapview.js';
   // right-click a dot to delete it
   canvas.addEventListener('contextmenu', (e) => {
     if (mode !== 'lineup') return;
+    if (camMode) return e.preventDefault();
     const hit = grabAt(mouse.x, mouse.y);
     if (!hit || (hit.type !== 'shore' && hit.type !== 'feat')) return;
     e.preventDefault();
@@ -493,7 +530,7 @@ import { createMapView } from './mapview.js';
   });
   // double-click the shoreline to add a point there
   canvas.addEventListener('dblclick', () => {
-    if (mode !== 'lineup' || grabAt(mouse.x, mouse.y)) return;
+    if (mode !== 'lineup' || camMode || grabAt(mouse.x, mouse.y)) return;
     const wp = mapView.unproject(mouse.x, mouse.y);
     if (!wp) return;
     const wx = wp[0], sh = inputs.shore;
@@ -509,6 +546,19 @@ import { createMapView } from './mapview.js';
   // the wheel is a shortcut: steepness for a shoreline point, overall size for a feature
   canvas.addEventListener('wheel', (e) => {
     if (mode !== 'lineup') return;
+    if (camMode) {
+      e.preventDefault();
+      if (gest) return;
+      const k = e.deltaMode === 1 ? 16 : 1; // a mouse wheel counts in lines
+      if (e.ctrlKey || e.metaKey) {
+        cam.zoom *= Math.exp(-e.deltaY * k * 0.012); // a trackpad pinch arrives as ctrl + wheel
+        showCam(true);
+      } else if (e.shiftKey) {
+        cam.yaw += (e.deltaX || e.deltaY) * k * 0.25;
+        showCam(true);
+      } else panBy(e.deltaX * k, -e.deltaY * k);
+      return;
+    }
     const hit = grabAt(mouse.x, mouse.y);
     if (!hit || (hit.type !== 'shore' && hit.type !== 'feat')) return;
     e.preventDefault();
@@ -882,27 +932,31 @@ import { createMapView } from './mapview.js';
 
   // ---- Main loop ---------------------------------------------------------------------------
   const KEYS = {
-    lineup: [['W A S D', 'paddle'], ['Space', 'catch a wave'], ['Drag', 'move a dot, or yourself'], ['Double-click', 'add a shore point'], ['Right-click', 'delete']],
+    lineup: [['W A S D', 'paddle'], ['Space', 'catch a wave'], ['C', 'move the camera'], ['Drag', 'move a dot, or yourself'], ['Double-click', 'add a shore point'], ['Right-click', 'delete']],
     ride: [['W S', 'steer up and down'], ['A', 'stall']],
     wipeout: [],
     summary: [['Space', 'paddle back out']],
+    camera: [['Two fingers', 'slide'], ['Pinch', 'zoom'], ['W A S D', 'fly'], ['Q E', 'turn'], ['R F', 'tilt'], ['Right-drag', 'swing around'], ['C', 'done']],
   };
   const MODE_NAME = { lineup: 'Lineup', ride: 'Riding', wipeout: 'Wipeout', summary: 'Wave over' };
   let shownMode = '';
   function showMode() {
     shownMode = mode;
-    $('modeTag').textContent = MODE_NAME[mode];
+    if (mode !== 'lineup' && camMode) setCamMode(false);
+    shownMode = mode;
+    const hints = camMode ? 'camera' : mode;
+    $('modeTag').textContent = camMode ? 'Camera' : MODE_NAME[mode];
     $('camPanel').hidden = mode !== 'lineup';
     const bar = $('keys');
     bar.textContent = '';
-    for (const [k, what] of KEYS[mode]) {
+    for (const [k, what] of KEYS[hints]) {
       const item = document.createElement('span');
       const kb = document.createElement('kbd');
       kb.textContent = k;
       item.append(kb, ' ' + what);
       bar.appendChild(item);
     }
-    bar.hidden = !KEYS[mode].length;
+    bar.hidden = !KEYS[hints].length;
   }
   let last = 0, shown = '';
   function frame(ts) {
@@ -945,16 +999,28 @@ import { createMapView } from './mapview.js';
   }
 
   if (params.get('select')) sel = { type: params.get('select')[0] === 's' ? 'shore' : 'feat', i: parseInt(params.get('select').slice(1), 10) }; // debug: s3 or f0
-  // the camera panel
-  const cam = { tilt: 52, yaw: 0, zoom: 1 };
+  // ---- The camera ---------------------------------------------------------------------
+  // Normally it follows the surfer. Camera mode (the button, or C) hands the trackpad,
+  // the mouse and the WASD keys to the camera instead, and it stays where you leave it.
+  const CAM0 = { tilt: 42, yaw: 0, zoom: 2.2, follow: true, tx: 0, ty: 150 };
+  const cam = Object.assign({}, CAM0);
+  let camMode = false, camDrag = null;
   try {
-    const saved = JSON.parse(window.localStorage.getItem('swell.cam') || 'null');
-    if (saved) Object.assign(cam, { tilt: clamp(+saved.tilt || 52, 10, 90), yaw: clamp(+saved.yaw || 0, -60, 60), zoom: clamp(+saved.zoom || 1, 1, 8) });
+    const saved = JSON.parse(window.localStorage.getItem('swell.cam2') || 'null');
+    if (saved)
+      Object.assign(cam, {
+        tilt: clamp(+saved.tilt || CAM0.tilt, 10, 90), yaw: clamp(+saved.yaw || 0, -180, 180), zoom: clamp(+saved.zoom || CAM0.zoom, 1, 10),
+        follow: saved.follow !== false, tx: +saved.tx || 0, ty: +saved.ty || 150,
+      });
   } catch (e) { /* fine */ }
   if (params.get('tilt')) cam.tilt = parseFloat(params.get('tilt')); // debug
   if (params.get('yaw')) cam.yaw = parseFloat(params.get('yaw'));
   if (params.get('zoom')) cam.zoom = parseFloat(params.get('zoom'));
+  if (params.get('at')) Object.assign(cam, { follow: false, tx: +params.get('at').split(',')[0], ty: +params.get('at').split(',')[1] });
   function showCam(save) {
+    cam.tilt = clamp(cam.tilt, 10, 90);
+    cam.zoom = clamp(cam.zoom, 1, 10);
+    cam.yaw = ((((cam.yaw + 180) % 360) + 360) % 360) - 180; // keep turning past the back
     $('tilt').value = cam.tilt;
     $('yaw').value = cam.yaw;
     $('tiltVal').textContent = cam.tilt >= 89 ? 'straight down' : Math.round(cam.tilt) + '°';
@@ -964,11 +1030,35 @@ import { createMapView } from './mapview.js';
     // zoomed out, the surfer is drawn bigger than life. Say how much.
     const big = Math.max(1, 2.5 / cam.zoom);
     $('zoomVal').textContent = cam.zoom.toFixed(1) + '×, ' + (big <= 1.001 ? 'true to scale' : 'surfer ' + big.toFixed(1) + '× life size');
-    mapView.setView(cam.tilt, cam.yaw, cam.zoom);
+    $('follow').checked = cam.follow;
+    mapView.setView(cam.tilt, cam.yaw, cam.zoom, cam.follow ? null : [cam.tx, cam.ty]);
     if (save)
       try {
-        window.localStorage.setItem('swell.cam', JSON.stringify(cam));
+        window.localStorage.setItem('swell.cam2', JSON.stringify(cam));
       } catch (e) { /* fine */ }
+  }
+  // Slide the camera over the map. rx, uy are pixels: right across the screen, and up it.
+  function panBy(rx, uy) {
+    const v = mapView.viewInfo();
+    if (cam.follow) {
+      // let go of the surfer, starting from wherever the camera is looking now
+      cam.follow = false;
+      cam.tx = v.tx;
+      cam.ty = v.ty;
+    }
+    const ya = (cam.yaw * Math.PI) / 180, mr = rx * v.mpp, mu = (uy * v.mpp) / Math.max(0.3, Math.sin((cam.tilt * Math.PI) / 180));
+    cam.tx = clamp(cam.tx + mr * Math.cos(ya) + mu * Math.sin(ya), GRID.X0 - 150, GRID.X0 + GRID.LX + 150);
+    cam.ty = clamp(cam.ty + mu * Math.cos(ya) - mr * Math.sin(ya), -150, GRID.LY + 200);
+    showCam(true);
+  }
+  function setCamMode(on) {
+    camMode = on && mode === 'lineup';
+    camDrag = null;
+    mouse.drag = null;
+    $('camMode').classList.toggle('on', camMode);
+    $('camMode').textContent = camMode ? 'Done' : 'Move camera';
+    canvas.style.cursor = camMode ? 'move' : 'default';
+    shownMode = ''; // redraw the key hints
   }
   for (const id of ['tilt', 'yaw', 'zoom']) {
     $(id).addEventListener('input', () => {
@@ -977,13 +1067,40 @@ import { createMapView } from './mapview.js';
     });
     $(id).addEventListener('change', () => $(id).blur());
   }
+  $('follow').addEventListener('change', () => {
+    if (!$('follow').checked) {
+      const v = mapView.viewInfo();
+      cam.tx = v.tx;
+      cam.ty = v.ty;
+    }
+    cam.follow = $('follow').checked;
+    showCam(true);
+    $('follow').blur();
+  });
+  $('camMode').addEventListener('click', () => {
+    setCamMode(!camMode);
+    $('camMode').blur();
+  });
   $('camReset').addEventListener('click', () => {
-    cam.tilt = 52;
-    cam.yaw = 0;
-    cam.zoom = 1;
+    Object.assign(cam, CAM0);
     showCam(true);
     $('camReset').blur();
   });
+  // Safari reports trackpad pinch and twist as its own gesture events
+  let gest = null;
+  canvas.addEventListener('gesturestart', (e) => {
+    if (!camMode) return;
+    e.preventDefault();
+    gest = { zoom: cam.zoom, yaw: cam.yaw };
+  });
+  canvas.addEventListener('gesturechange', (e) => {
+    if (!camMode || !gest) return;
+    e.preventDefault();
+    cam.zoom = gest.zoom * e.scale;
+    cam.yaw = gest.yaw - e.rotation;
+    showCam(true);
+  });
+  canvas.addEventListener('gestureend', () => (gest = null));
   showCam(false);
   // the rays on the sign over the door
   for (let i = 0; i < 15; i++) {

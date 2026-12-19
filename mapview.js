@@ -543,7 +543,7 @@ export function createMapView(canvas) {
     });
   }
 
-  let tilt = 52, yaw = 0, zoom = 1, sx = 0, sy = 150, lastSim = null, vw = 1, vh = 1;
+  let tilt = 52, yaw = 0, zoom = 1, sx = 0, sy = 150, lastSim = null, vw = 1, vh = 1, free = null, cur = { tx: 0, ty: 150, mpp: 1 };
   // The camera circles a spot in the lineup. Tilt is how far down it looks (90 is
   // straight down). Yaw swings it around so you look off to the left or right.
   // Zooming in shrinks the surfer and the waves back toward life size. See BIG.
@@ -558,14 +558,21 @@ export function createMapView(canvas) {
     // tilted, the near ground looms large, so aim further out to sea to keep the land from filling the frame
     // zoomed in, the camera follows the surfer instead of the middle of the map
     const f = Math.min(1, (zoom - 1) / 1.2);
-    const tx = sx * f, ty = LY * (0.5 + 0.2 * Math.cos(th)) * (1 - f) + sy * f;
+    let tx = sx * f, ty = LY * (0.5 + 0.2 * Math.cos(th)) * (1 - f) + sy * f;
+    if (free) {
+      // the player has taken the camera and put it somewhere
+      tx = free[0];
+      ty = free[1];
+    }
     dist /= zoom;
     const sn = Math.sin(ya), cs = Math.cos(ya);
     camera.position.set(tx - sn * dist * Math.cos(th), dist * Math.sin(th), -ty + cs * dist * Math.cos(th));
     camera.up.set(Math.sin(th) * sn, Math.cos(th) + 1e-4, -Math.sin(th) * cs);
     camera.lookAt(tx, 0, -ty);
     camera.updateMatrixWorld();
+    cur = { tx, ty, mpp: (2 * dist * half) / vh };
   }
+  const viewInfo = () => cur; // where the camera is looking, and meters per screen pixel there
 
   function setSim(sim) {
     const N = NX * NY, a = sim.sw1, b = sim.sw2;
@@ -604,7 +611,8 @@ export function createMapView(canvas) {
     camera.updateProjectionMatrix();
     placeCamera();
   }
-  function setView(tiltDeg, yawDeg, zoomBy) {
+  function setView(tiltDeg, yawDeg, zoomBy, freeAt) {
+    free = freeAt || null;
     tilt = tiltDeg;
     yaw = yawDeg;
     if (zoomBy && zoomBy !== zoom) {
@@ -633,5 +641,5 @@ export function createMapView(canvas) {
     const t = -camera.position.y / ray.y;
     return [camera.position.x + ray.x * t, -(camera.position.z + ray.z * t)];
   }
-  return { setSim, resize, render, setView, setSurfer, project, unproject };
+  return { setSim, resize, render, setView, viewInfo, setSurfer, project, unproject };
 }

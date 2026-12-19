@@ -130,14 +130,16 @@
   <div id="keys" class="float"></div>
   <section id="camPanel" class="float">
     <h2>Camera <button id="camReset" title="Back to the default view">Reset</button></h2>
+    <button id="camMode" title="Use the trackpad and WASD to move the camera (C)">Move camera</button>
+    <label class="check"><input type="checkbox" id="follow"> Follow the surfer</label>
     <label>Tilt <span id="tiltVal"></span>
       <input type="range" id="tilt" min="10" max="90" step="1">
     </label>
     <label>Turn <span id="yawVal"></span>
-      <input type="range" id="yaw" min="-60" max="60" step="1">
+      <input type="range" id="yaw" min="-180" max="180" step="1">
     </label>
     <label>Zoom <span id="zoomVal"></span>
-      <input type="range" id="zoom" min="1" max="8" step="0.1">
+      <input type="range" id="zoom" min="1" max="10" step="0.1">
     </label>
   </section>
 </main>
