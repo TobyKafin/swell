@@ -232,8 +232,13 @@ import { createMapView } from './mapview.js';
     const a = sim.sw1, ph = a.w * (clock - S.sample(a.T, x, y));
     const n = Math.round(ph / 6.2832), loc = ph - n * 6.2832;
     const m = S.waveAt(sim, x, y, n), brk = m / Math.max(S.sample(sim.M, x, y), 0.02);
-    const crest = Math.pow(0.5 + 0.5 * Math.cos(loc), 1.3 + 5.7 * clamp(brk, 0, 1));
-    return m * S.sample(a.HsShow, x, y) * crest * (brk > 1 ? 0.55 : 1);
+    // The same shape the map shader draws, wall and all, or the paddler floats in mid-air.
+    const ss = (lo, hi, v) => { const t = clamp((v - lo) / (hi - lo), 0, 1); return t * t * (3 - 2 * t); };
+    const h = S.sample(sim.h, x, y);
+    const wall = ss(0.75, 1.0, brk) * (1 - ss(1.05, 1.3, brk));
+    const crest = Math.pow(0.5 + 0.5 * Math.cos(loc), (1.3 + 5.7 * clamp(brk, 0, 1)) * (loc < 0 ? 1 + 8 * wall : 1));
+    const pitch = ss(0.62, 0.98, brk) * (1 - ss(1.02, 1.3, brk)) * ss(0.4, 1.0, h);
+    return m * S.sample(a.HsShow, x, y) * crest * (1 - 0.45 * ss(0.96, 1.04, brk)) * (1 + 0.9 * pitch);
   }
   function stepLineup(dt) {
     const sp = 4.5;

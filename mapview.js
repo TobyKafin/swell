@@ -61,7 +61,9 @@ Wv wave(vec2 w) {
   q.m = max(0.0, mult(n) + r2 * cos(ph2));
   q.brk = q.m / max(q.M, 0.02);
   q.broken = smoothstep(0.96, 1.04, q.brk) * step(0.02, q.h);
-  q.crest = pow(0.5 + 0.5 * cos(q.loc), mix(1.3, 7.0, clamp(q.brk, 0.0, 1.0)));
+  // A wave about to throw has a wall for a front: the face goes nearly vertical under the lip.
+  float wall = smoothstep(0.75, 1.0, q.brk) * (1.0 - smoothstep(1.05, 1.3, q.brk));
+  q.crest = pow(0.5 + 0.5 * cos(q.loc), mix(1.3, 7.0, clamp(q.brk, 0.0, 1.0)) * (q.loc < 0.0 ? 1.0 + 8.0 * wall : 1.0));
   q.eta = q.m * q.Hs * q.crest * (1.0 - 0.45 * q.broken) + uHas2 * B.g * 0.35 * cos(ph2) * smoothstep(0.5, 3.0, q.h);
   q.eta *= smoothstep(0.0, 0.35, q.h);
   return q;
@@ -124,7 +126,7 @@ void main() {
   // heights cannot overhang, so the top of the crest is slid shoreward instead.
   float pitch = smoothstep(0.62, 0.98, q.brk) * (1.0 - smoothstep(1.02, 1.3, q.brk)) * smoothstep(0.4, 1.0, q.h);
   float y = q.eta * (1.0 + 0.9 * pitch); // and taller than life, as cartoons are
-  float lip = pitch * q.crest * q.crest * q.m * q.Hs * 3.4;
+  float lip = 0.0; // the thrown lip is its own piece of geometry now: see LIP_VERT
   // broken water is a heap of lumps, tallest right where it lands
   float band = smoothstep(-0.65, -0.3, q.loc) * (1.0 - smoothstep(0.3, 2.2, q.loc));
   float lump = 1.0 - blobs(vW * 0.22 + vec2(0.0, uTime * 0.12));
@@ -177,24 +179,17 @@ void main() {
   col = mix(col, vec3(0.04, 0.10, 0.16), cut(0.13, q.loc) * (1.0 - cut(0.21, q.loc)) * size * 0.55);
   // A wave standing up to break is drawn like a cartoon: flat blue bands down the face
   // with black lines between them, a white lip outlined in black, and a black line at its foot.
-  // Toward the curl the lines sweep up and over into the lip, and right at the curl sits
-  // the eye of the barrel: a dark almond ringed in black.
+  // Toward the curl the lines sweep up into the lip, which is a real curl of geometry.
   const vec3 BLACK = vec3(0.04, 0.06, 0.09);
   float sk = smoothstep(0.6, 0.9, q.brk) * size;
-  float u = clamp((q.loc + 1.2) / 1.1, 0.0, 1.0); // 0 at the foot of the face, 1 at the lip
+  float fw = mix(1.1, 0.38, smoothstep(0.75, 1.0, q.brk)); // the face narrows as it stands up into a wall
+  float u = clamp((q.loc + fw + 0.1) / fw, 0.0, 1.0); // 0 at the foot of the face, 1 at the lip
   float t = smoothstep(0.78, 1.0, q.brk);         // 0 out on the shoulder, 1 where it is breaking
   float su = u * 3.0 - t * t * 1.6 + 0.2 * (fbm(w * 0.04) - 0.5);
   float fs = abs(fract(su) - 0.5) * 2.0; // 0 on a line, 1 in the middle of a band
   vec3 faceC = mix(vec3(0.20, 0.60, 0.78), vec3(0.50, 0.84, 0.90), step(0.5, fract(su * 0.5)));
   faceC = mix(faceC, vec3(0.78, 0.94, 0.95), cut(0.82, u) * (1.0 - t)); // light catches the top of the shoulder
   faceC = mix(BLACK, faceC, cut(0.13, fs));
-  // the eye
-  vec2 ev = vec2((t - 0.9) / 0.11, (u - 0.5) / 0.4);
-  float e = dot(ev, ev);
-  vec3 eye = mix(vec3(0.03, 0.14, 0.26), vec3(0.08, 0.30, 0.46), cut(0.5, fract(sqrt(e) * 2.5)));
-  eye = mix(BLACK, eye, cut(0.14, abs(fract(sqrt(e) * 2.5) - 0.5) * 2.0));
-  faceC = mix(faceC, eye, 1.0 - cut(0.8, e));
-  faceC = mix(faceC, BLACK, (1.0 - cut(1.0, e)) * cut(0.8, e));
   float onFace = front * sk * cut(0.03, u);
   col = mix(col, faceC, onFace);
   float line = cut(-0.13, q.loc) * (1.0 - cut(0.13, q.loc));
@@ -202,7 +197,7 @@ void main() {
   col = mix(col, vec3(1.0, 0.99, 0.95), cut(-0.2, q.loc) * (1.0 - cut(0.18, q.loc)) * sk); // the lip itself, white
   col = mix(col, BLACK, cut(-0.26, q.loc) * (1.0 - cut(-0.2, q.loc)) * sk);  // black under the lip
   col = mix(col, BLACK, cut(0.18, q.loc) * (1.0 - cut(0.27, q.loc)) * sk);   // black over it
-  col = mix(col, BLACK, cut(-1.26, q.loc) * (1.0 - cut(-1.18, q.loc)) * sk); // black at the foot
+  col = mix(col, BLACK, cut(-fw - 0.16, q.loc) * (1.0 - cut(-fw - 0.08, q.loc)) * sk); // black at the foot
 
   // wind: on a blown-out day, little white dabs all over the place
   float caps = cut(0.80 - 0.12 * uChop, fbm(w * 0.22 - uWindDir * uTime * 0.9) * (0.75 + 0.5 * vnoise(w * 1.3)));
@@ -236,6 +231,54 @@ void main() {
   float dist = length(cameraPosition - vPos);
   col = mix(col, uSky, smoothstep(uFog.x, uFog.y, dist) * 0.9);
   gl_FragColor = vec4(col, 1.0);
+}`;
+
+// The lip. A sheet of heights cannot curl over itself, so the part of a breaking wave
+// that does is a separate ribbon, rebuilt every frame along each crest: it leaves the top
+// of the wave, goes forward, over and down in a tightening spiral. How far round it has got
+// depends on how close that stretch of wave is to breaking, so along a peeling wave the
+// ribbon opens from nothing on the shoulder to a full tube at the curl. You can see into it.
+const LIP_VERT = /* glsl */ `
+attribute vec3 aRad;  // which way is out, from the middle of the tube
+attribute vec4 aInfo; // angle round the curl, how far round this stretch goes, foam, hollowness
+varying vec3 vPos; varying vec3 vRad; varying vec4 vInfo;
+void main() {
+  vPos = position; vRad = aRad; vInfo = aInfo;
+  gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
+}`;
+const LIP_FRAG = /* glsl */ `
+uniform vec3 uSky; uniform vec2 uFog; uniform float uTime;
+varying vec3 vPos; varying vec3 vRad; varying vec4 vInfo;
+float cut(float e, float v) { float a = fwidth(v) * 1.7 + 1e-5; return smoothstep(e - a, e + a, v); }
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+void main() {
+  const vec3 BLACK = vec3(0.04, 0.06, 0.09);
+  float th = vInfo.x, end = vInfo.y, foam = vInfo.z;
+  float u = clamp((th + 0.4) / max(end + 0.4, 0.05), 0.0, 1.0); // 0 where it leaves the crest, 1 at the falling edge
+  // a ragged falling edge
+  float rag = vnoise(vec2(dot(vPos.xz, vec2(0.9, 0.7)) * 1.6, uTime * 1.5));
+  if (u > 0.9 + 0.1 * rag) discard;
+  bool outside = dot(vRad, cameraPosition - vPos) > 0.0;
+  // bands that run along the wave, so they wrap round the curl, with black between them
+  float b = th * 2.2;
+  float fs = abs(fract(b) - 0.5) * 2.0;
+  float alt = step(0.5, fract(b * 0.5));
+  // Outside it is the back of the wave carried over the top: sea blue, paling as it falls.
+  // Inside is the roof of the tube: deep and dark.
+  vec3 over = mix(mix(vec3(0.16, 0.52, 0.66), vec3(0.24, 0.62, 0.74), alt), mix(vec3(0.55, 0.84, 0.90), vec3(0.78, 0.94, 0.95), alt), smoothstep(0.3, 1.4, th));
+  vec3 c = outside ? over : mix(vec3(0.04, 0.18, 0.32), vec3(0.09, 0.32, 0.48), alt);
+  c = mix(BLACK, c, max(cut(0.16, fs), outside ? 1.0 - smoothstep(0.2, 0.7, th) : 0.0)); // no lines on the back of the wave
+  // the falling edge: a black line, then white water
+  c = mix(c, BLACK, cut(0.74, u) * (1.0 - cut(0.80, u)));
+  c = mix(c, vec3(1.0, 0.99, 0.95), cut(0.80, u));
+  c = mix(c, vec3(1.0, 0.99, 0.95), foam * (outside ? 1.0 : 0.6)); // once it has landed it is all whitewater
+  float dist = length(cameraPosition - vPos);
+  gl_FragColor = vec4(mix(c, uSky, smoothstep(uFog.x, uFog.y, dist) * 0.9), 1.0);
 }`;
 
 const GROUND_VERT = COMMON + /* glsl */ `
@@ -448,6 +491,107 @@ export function createMapView(canvas) {
   const crest = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: U, vertexShader: CREST_VERT, fragmentShader: CREST_FRAG, side: THREE.DoubleSide }));
   crest.frustumCulled = false;
   scene.add(ground, crest, water);
+
+  // the lip ribbon: room for LIP_MAX stretches of crest, LIP_J steps round the curl each
+  const LIP_MAX = 2400, LIP_J = 14, LIP_V = 2 * (LIP_J + 1);
+  const lipPos = new Float32Array(LIP_MAX * LIP_V * 3), lipRad = new Float32Array(LIP_MAX * LIP_V * 3), lipInfo = new Float32Array(LIP_MAX * LIP_V * 4);
+  const lipIdx = new Uint32Array(LIP_MAX * LIP_J * 6);
+  for (let s = 0, o = 0; s < LIP_MAX; s++) {
+    for (let j = 0; j < LIP_J; j++) {
+      const a = s * LIP_V + j * 2;
+      lipIdx[o++] = a; lipIdx[o++] = a + 1; lipIdx[o++] = a + 2;
+      lipIdx[o++] = a + 1; lipIdx[o++] = a + 3; lipIdx[o++] = a + 2;
+    }
+  }
+  const lipGeo = new THREE.BufferGeometry();
+  lipGeo.setAttribute('position', new THREE.BufferAttribute(lipPos, 3).setUsage(THREE.DynamicDrawUsage));
+  lipGeo.setAttribute('aRad', new THREE.BufferAttribute(lipRad, 3).setUsage(THREE.DynamicDrawUsage));
+  lipGeo.setAttribute('aInfo', new THREE.BufferAttribute(lipInfo, 4).setUsage(THREE.DynamicDrawUsage));
+  lipGeo.setIndex(new THREE.BufferAttribute(lipIdx, 1));
+  lipGeo.setDrawRange(0, 0);
+  const lips = new THREE.Mesh(lipGeo, new THREE.ShaderMaterial({ uniforms: U, vertexShader: LIP_VERT, fragmentShader: LIP_FRAG, side: THREE.DoubleSide }));
+  lips.frustumCulled = false;
+  scene.add(lips);
+  const sstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  // One end of one stretch of crest: where is it, how tall, how close to breaking, how hollow?
+  const lipEnd = { x: 0, y: 0, dx: 0, dy: 1, top: 0, R: 0, end: 0, foam: 0, hol: 0 };
+  function lipAt(sim, x, y, n, out) {
+    const sw = sim.sw1, h = S.sample(sim.h, x, y);
+    const m = S.waveAt(sim, x, y, n), brk = m / Math.max(S.sample(sim.M, x, y), 0.02);
+    let dx = S.sample(sw.dx, x, y), dy = S.sample(sw.dy, x, y);
+    const dn = Math.hypot(dx, dy) || 1;
+    dx /= dn; dy /= dn;
+    // the same height the water shader gives the crest here
+    const broken = sstep(0.96, 1.04, brk);
+    const pitch = sstep(0.62, 0.98, brk) * (1 - sstep(1.02, 1.3, brk)) * sstep(0.4, 1.0, h);
+    const top = m * S.sample(sw.HsShow, x, y) * (1 - 0.45 * broken) * sstep(0, 0.35, h) * (1 + 0.9 * pitch) * U.uVex.value;
+    // Hollow or crumbly? The Iribarren number: bed slope against wave steepness. Steep bed and
+    // long swell throw a lip. A gentle bed lets the top dribble down the face.
+    const per = 6.2832 / sw.w, L0 = (S.G * per * per) / 6.2832;
+    const bed = Math.max(0.005, (S.sample(sim.h, x - 6 * dx, y - 6 * dy) - S.sample(sim.h, x + 6 * dx, y + 6 * dy)) / 12);
+    const Hb = Math.min(m * S.sample(sw.Hs, x, y), S.GAM * Math.max(h, 0.1) * 1.15);
+    const xi = bed / Math.sqrt(Math.max(Hb, 0.05) / L0);
+    const hol = Math.max(0, Math.min(1, (xi - 0.3) / 0.9 + 0.25 * sim.offshore * Math.min(1, sim.inp.windKt / 12)));
+    const life = (1 - sstep(1.1, 1.35, brk)) * sstep(0.5, 1.2, h);
+    out.x = x; out.y = y; out.dx = dx; out.dy = dy; out.top = top; out.hol = hol;
+    out.R = top * (0.16 + 0.26 * hol) * life;          // a crumbler gets a small curl, a hollow wave a big one
+    out.end = sstep(0.8, 1.0, brk) * (1.5 + 2.5 * hol); // how far round, in radians: a hollow one goes right over
+    out.foam = sstep(1.0, 1.18, brk);
+    return out;
+  }
+  const lipA = Object.assign({}, lipEnd), lipB = Object.assign({}, lipEnd);
+  function lipRing(e, s, side) {
+    for (let j = 0; j <= LIP_J; j++) {
+      const th = -0.4 + ((e.end + 0.4) * j) / LIP_J;
+      const r = e.R * (1 - 0.1 * Math.max(0, th)); // tightening as it goes round
+      const sn = Math.sin(th), cs = Math.cos(th), fwd = e.R * 0.45 + r * sn;
+      const v = s * LIP_V + j * 2 + side;
+      lipPos[v * 3] = e.x + e.dx * fwd; lipPos[v * 3 + 1] = e.top - e.R + r * cs; lipPos[v * 3 + 2] = -(e.y + e.dy * fwd);
+      lipRad[v * 3] = e.dx * sn; lipRad[v * 3 + 1] = cs; lipRad[v * 3 + 2] = -e.dy * sn;
+      lipInfo[v * 4] = th; lipInfo[v * 4 + 1] = e.end; lipInfo[v * 4 + 2] = e.foam; lipInfo[v * 4 + 3] = e.hol;
+    }
+  }
+  const lipPt = [0, 0, 0, 0, 0, 0, 0, 0];
+  function updateLips(time) {
+    const sim = lastSim;
+    let ns = 0;
+    if (sim) {
+      const { NX, NY, DX, X0 } = S.GRID, T = sim.sw1.T, per = 6.2832 / sim.sw1.w, H = sim.h, M = sim.M;
+      for (let j = 0; j < NY - 1 && ns < LIP_MAX; j++) {
+        for (let i = 0; i < NX - 1 && ns < LIP_MAX; i++) {
+          const k = j * NX + i;
+          if (Math.min(M[k], M[k + 1], M[k + NX], M[k + NX + 1]) > 2.3) continue; // nothing breaks here
+          if (Math.min(H[k], H[k + 1], H[k + NX], H[k + NX + 1]) < 0.4) continue;
+          // crests are where (time - T) / period is a whole number
+          const v0 = (time - T[k]) / per, v1 = (time - T[k + 1]) / per, v2 = (time - T[k + NX + 1]) / per, v3 = (time - T[k + NX]) / per;
+          const lo = Math.min(v0, v1, v2, v3), hi = Math.max(v0, v1, v2, v3), n = Math.ceil(lo);
+          if (n > hi || hi - lo > 0.6) continue;
+          const x0 = X0 + (i + 0.5) * DX, y0 = (j + 0.5) * DX;
+          let c = 0;
+          const edge = (va, vb, ax, ay, bx, by) => {
+            if (c < 4 && (va - n) * (vb - n) < 0) {
+              const t = (n - va) / (vb - va);
+              lipPt[c * 2] = ax + (bx - ax) * t; lipPt[c * 2 + 1] = ay + (by - ay) * t;
+              c++;
+            }
+          };
+          edge(v0, v1, x0, y0, x0 + DX, y0);
+          edge(v1, v2, x0 + DX, y0, x0 + DX, y0 + DX);
+          edge(v2, v3, x0 + DX, y0 + DX, x0, y0 + DX);
+          edge(v3, v0, x0, y0 + DX, x0, y0);
+          if (c < 2) continue;
+          lipAt(sim, lipPt[0], lipPt[1], n, lipA);
+          lipAt(sim, lipPt[2], lipPt[3], n, lipB);
+          if (lipA.R * lipA.end < 0.02 && lipB.R * lipB.end < 0.02) continue;
+          lipRing(lipA, ns, 0);
+          lipRing(lipB, ns, 1);
+          ns++;
+        }
+      }
+      lipGeo.attributes.position.needsUpdate = lipGeo.attributes.aRad.needsUpdate = lipGeo.attributes.aInfo.needsUpdate = true;
+    }
+    lipGeo.setDrawRange(0, ns * LIP_J * 6);
+  }
 
   // Sky: fog at the horizon, pale blue overhead, a warm glow where the sun is.
   const sky = new THREE.Mesh(
@@ -825,6 +969,7 @@ export function createMapView(canvas) {
   }
   function render(time) {
     U.uTime.value = time;
+    updateLips(time);
     sky.position.copy(camera.position);
     renderer.render(scene, camera);
   }
