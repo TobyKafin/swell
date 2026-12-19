@@ -727,7 +727,7 @@ import { createMapView } from './mapview.js';
         const sh = inputs.shore, p = sh[d.i];
         // points keep their left-to-right order. The two ends stay on the map edges.
         if (d.i > 0 && d.i < sh.length - 1) p.x = Math.round(clamp(wx, sh[d.i - 1].x + 8, sh[d.i + 1].x - 8));
-        p.y = Math.round(clamp(wy, 22, 255));
+        p.y = Math.round(clamp(wy, 22, GRID.LY - 14)); // never the top edge: the map's last row is carried on for ever, and land there draws a wall out to sea
       } else {
         const f = inputs.features[d.i], mx = FEAT_MAX[f.type];
         if (d.type === 'feat') {
