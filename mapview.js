@@ -160,11 +160,14 @@ void main() {
   col = mix(col, vec3(0.06, 0.30, 0.43), cut(8.5, dw));
 
   // reef and kelp: flat patches with an inked edge
-  float reefV = max(q.reef, q.rock) * (0.75 + 0.5 * fbm(w * 0.12)) * (1.0 - smoothstep(2.5, 5.0, d));
+  // Noise is the dear part of this shader, so each pattern is only worked out where it can show.
+  float reefV = max(q.reef, q.rock) * (1.0 - smoothstep(2.5, 5.0, d));
+  if (reefV > 0.0) reefV *= 0.75 + 0.5 * fbm(w * 0.12);
   col = mix(col, INK, cut(0.36, reefV) * 0.55);
   col = mix(col, vec3(0.25, 0.40, 0.36), cut(0.44, reefV));
   // a few beds, not a rash
-  float kelpV = (0.5 * vnoise(w * 0.022 + 50.0) + 0.5 * vnoise(w * 0.06 + 9.0)) * smoothstep(4.2, 5.0, d) * (1.0 - smoothstep(8.0, 9.5, d)) * (1.0 - q.broken);
+  float kelpV = smoothstep(4.2, 5.0, d) * (1.0 - smoothstep(8.0, 9.5, d)) * (1.0 - q.broken);
+  if (kelpV > 0.0) kelpV *= 0.5 * vnoise(w * 0.022 + 50.0) + 0.5 * vnoise(w * 0.06 + 9.0);
   col = mix(col, INK, cut(0.715, kelpV) * 0.5);
   col = mix(col, vec3(0.30, 0.37, 0.16), cut(0.74, kelpV));
 
@@ -185,7 +188,7 @@ void main() {
   float fw = mix(1.1, 0.38, smoothstep(0.45, 1.0, q.brk)); // the face narrows as it stands up into a wall
   float u = clamp((q.loc + fw + 0.1) / fw, 0.0, 1.0); // 0 at the foot of the face, 1 at the lip
   float t = smoothstep(0.55, 1.0, q.brk);         // 0 out on the shoulder, 1 where it is breaking
-  float su = u * 3.0 - t * t * 1.6 + 0.2 * (fbm(w * 0.04) - 0.5);
+  float su = u * 3.0 - t * t * 1.6 + (sk > 0.0 ? 0.2 * (fbm(w * 0.04) - 0.5) : 0.0);
   float fs = abs(fract(su) - 0.5) * 2.0; // 0 on a line, 1 in the middle of a band
   vec3 faceC = mix(vec3(0.20, 0.60, 0.78), vec3(0.50, 0.84, 0.90), step(0.5, fract(su * 0.5)));
   faceC = mix(faceC, vec3(0.78, 0.94, 0.95), cut(0.82, u) * (1.0 - t)); // light catches the top of the shoulder
@@ -200,18 +203,22 @@ void main() {
   col = mix(col, BLACK, cut(-fw - 0.16, q.loc) * (1.0 - cut(-fw - 0.08, q.loc)) * sk); // black at the foot
 
   // wind: on a blown-out day, little white dabs all over the place
-  float caps = cut(0.80 - 0.12 * uChop, fbm(w * 0.22 - uWindDir * uTime * 0.9) * (0.75 + 0.5 * vnoise(w * 1.3)));
-  caps *= step(0.25, uChop) * smoothstep(1.2, 3.0, d);
+  float capV = 0.0;
+  if (uChop >= 0.25 && d > 1.2) capV = fbm(w * 0.22 - uWindDir * uTime * 0.9) * (0.75 + 0.5 * vnoise(w * 1.3));
+  float caps = cut(0.80 - 0.12 * uChop, capV) * step(0.25, uChop) * smoothstep(1.2, 3.0, d);
   vec2 wp = vec2(-uWindDir.y, uWindDir.x);
   float streak = cut(0.62, fbm(vec2(dot(w, wp) * 0.2, dot(w, uWindDir) * 0.035 - uTime * uWind * 0.5)));
   col = mix(col, col * 1.12, streak * uWind * 0.8);
 
   // whitewater: cauliflower. Round white lobes, pale blue in the creases, an ink outline.
-  float fn = fbm(w * 0.16 + vec2(0.0, uTime * 0.15));
-  float bl0 = blobs(w * 0.22 + vec2(0.0, uTime * 0.12));
   float band = smoothstep(-0.65, -0.3, q.loc) * (1.0 - smoothstep(0.3, 3.0, q.loc));
-  float foamV = q.broken * band * (0.5 + 0.5 * fn + 0.35 * (1.0 - bl0));
-  float laceV = (1.0 - smoothstep(0.45, 1.5, q.M)) * (0.9 * fbm(w * 0.11 - vec2(0.0, uTime * 0.04)) + 0.1 * (1.0 - blobs(w * 0.14 + 5.0))) * step(0.02, q.h) * 0.95;
+  float foamV = q.broken * band, bl0 = 1.0;
+  if (foamV > 0.0) {
+    bl0 = blobs(w * 0.22 + vec2(0.0, uTime * 0.12));
+    foamV *= 0.5 + 0.5 * fbm(w * 0.16 + vec2(0.0, uTime * 0.15)) + 0.35 * (1.0 - bl0);
+  }
+  float laceV = (1.0 - smoothstep(0.45, 1.5, q.M)) * step(0.02, q.h) * 0.95;
+  if (laceV > 0.0) laceV *= 0.9 * fbm(w * 0.11 - vec2(0.0, uTime * 0.04)) + 0.1 * (1.0 - blobs(w * 0.14 + 5.0));
   foamV = max(max(foamV, laceV), caps * 0.7);
   col = mix(col, vec3(0.04, 0.06, 0.09), cut(0.40, foamV) * 0.9);
   col = mix(col, vec3(0.74, 0.90, 0.94), cut(0.455, foamV));
@@ -363,47 +370,57 @@ void main() {
   float el = landEl(w, h, B.a);
   float steep = 1.0 - N.y;
 
-  // sand: one warm colour, a darker wet band, a line of wrack
-  vec3 col = mix(vec3(0.72, 0.62, 0.44), vec3(0.93, 0.82, 0.58), cut(0.32, el + 0.1 * (fbm(w * 0.2) - 0.5)));
-  col = mix(col, vec3(0.42, 0.33, 0.22), cut(0.6, fbm(w * vec2(0.45, 2.0))) * cut(0.45, el) * (1.0 - cut(0.7, el)));
-  // sea rock: two dark tones, lit and shadowed
-  vec3 rockC = mix(vec3(0.24, 0.20, 0.21), vec3(0.47, 0.40, 0.36), cut(0.30, dot(N, uSun) + 0.25 * (fbm(w * 0.35) - 0.5)));
-  // The cliff: dark wet rock at the bottom, weathered ochre above, in blocky patches.
+  // Noise is the dear part of this shader. Each kind of ground (sand, cliff, bluff top, sea
+  // rock) only has its paint mixed where it shows. Where a block is skipped its weight is zero.
+  float f02 = fbm(w * 0.2);
   float tall = 8.0 + 5.0 * fbm(w * 0.012 + 60.0);
-  float up = (el - 1.6) / tall; // 0 at the foot, 1 at the lip
+  float up = (el - 1.6) / tall; // 0 at the foot of the cliff, 1 at the lip
+  float face = cut(0.13, steep) * cut(1.3, el) * (1.0 - cut(1.04, up));
+  float top = cut(0.97, up + (f02 - 0.5) * 0.04) * cut(1.3, el);
+  float isRock = cut(0.35, B.a);
   float lit = cut(0.16, dot(N, uSun) + 0.3 * (fbm(w * 0.3 + 2.0) - 0.5));
   vec3 darkR = mix(vec3(0.17, 0.15, 0.16), vec3(0.34, 0.30, 0.28), lit);
-  vec3 ochre = mix(vec3(0.52, 0.36, 0.17), vec3(0.80, 0.60, 0.26), lit);
-  ochre = mix(ochre, vec3(0.90, 0.74, 0.40), lit * cut(0.6, fbm(w * 0.2 + up * 2.0 + 40.0))); // sunlit slabs
-  float line = 0.42 + 0.5 * (fbm(w * 0.06 + 9.0) - 0.5) + 0.22 * (fbm(w * 0.5) - 0.5); // where dark gives way to ochre
-  vec3 stone = mix(darkR, ochre, cut(line, up));
-  stone = mix(stone, darkR, cut(0.66, fbm(w * 0.12 + up * 3.0 + 70.0))); // dark outcrops higher up
-  // gullies and cracks running down the face
-  stone = mix(stone, INK, cut(0.68, fbm(vec2(dot(w, vec2(0.7, 0.7)) * 0.8, up * 1.2))) * 0.5);
-  // green spilling over the lip
-  stone = mix(stone, vec3(0.46, 0.44, 0.22), cut(0.60, fbm(w * 0.07 + 2.0)) * cut(0.62 + 0.3 * (fbm(w * 0.4) - 0.5), up));
-  float face = cut(0.13, steep) * cut(1.3, el) * (1.0 - cut(1.04, up));
-  col = mix(col, stone, face);
+
+  // sand: one warm colour, a darker wet band, a line of wrack
+  vec3 col = mix(vec3(0.72, 0.62, 0.44), vec3(0.93, 0.82, 0.58), cut(0.32, el + 0.1 * (f02 - 0.5)));
+  if (top < 1.0) col = mix(col, vec3(0.42, 0.33, 0.22), cut(0.6, fbm(w * vec2(0.45, 2.0))) * cut(0.45, el) * (1.0 - cut(0.7, el)));
+  // The cliff: dark wet rock at the bottom, weathered ochre above, in blocky patches.
+  if (face > 0.0) {
+    vec3 ochre = mix(vec3(0.52, 0.36, 0.17), vec3(0.80, 0.60, 0.26), lit);
+    ochre = mix(ochre, vec3(0.90, 0.74, 0.40), lit * cut(0.6, fbm(w * 0.2 + up * 2.0 + 40.0))); // sunlit slabs
+    float line = 0.42 + 0.5 * (fbm(w * 0.06 + 9.0) - 0.5) + 0.22 * (fbm(w * 0.5) - 0.5); // where dark gives way to ochre
+    vec3 stone = mix(darkR, ochre, cut(line, up));
+    stone = mix(stone, darkR, cut(0.66, fbm(w * 0.12 + up * 3.0 + 70.0))); // dark outcrops higher up
+    // gullies and cracks running down the face
+    stone = mix(stone, INK, cut(0.68, fbm(vec2(dot(w, vec2(0.7, 0.7)) * 0.8, up * 1.2))) * 0.5);
+    // green spilling over the lip
+    stone = mix(stone, vec3(0.46, 0.44, 0.22), cut(0.60, fbm(w * 0.07 + 2.0)) * cut(0.62 + 0.3 * (fbm(w * 0.4) - 0.5), up));
+    col = mix(col, stone, face);
+  }
   // rock lying at the foot of it
-  float rub = smoothstep(0.55, 1.2, -h + max(0.0, -w.y) * 0.03) * max(0.0, fbm(w * 0.22 + 17.0) - 0.47);
+  float rub = smoothstep(0.55, 1.2, -h + max(0.0, -w.y) * 0.03);
+  if (rub > 0.0 && top < 1.0) rub *= max(0.0, fbm(w * 0.22 + 17.0) - 0.47);
   col = mix(col, darkR, cut(0.012, rub) * (1.0 - face) * (1.0 - cut(0.5, up)));
-  // the top: gold prairie, green patches, dark scrub
-  // dry grass: gold, with tawny and yellow-brown patches. Green only in the shade of the stands.
-  vec3 veg = mix(vec3(0.88, 0.72, 0.34), vec3(0.74, 0.57, 0.27), cut(0.5, fbm(w * 0.035 + 1.7)));
-  veg = mix(veg, vec3(0.60, 0.45, 0.22), cut(0.56, fbm(w * 0.02 + 30.0)));
-  veg = mix(veg, vec3(0.93, 0.80, 0.45), cut(0.62, fbm(w * 0.06 + 50.0))); // bleached patches
-  veg = mix(veg, vec3(0.33, 0.36, 0.19), cut(0.63, fbm(w * 0.02 + 30.0)));
-  veg *= mix(0.86, 1.0, smoothstep(0.30, 0.50, dot(normalize(vSmooth), uSun))); // hills get a soft shadow side
-  // Hollows are darker and crowns lighter, in steps, so the top of one hill
-  // stands out against the flank of the hill behind it.
-  float hillH = el - (-h + max(0.0, -w.y) * 0.03) - tall;
-  veg *= 0.80 + 0.13 * cut(2.5, hillH) + 0.12 * cut(6.5, hillH) + 0.10 * cut(11.0, hillH);
-  float top = cut(0.97, up + (fbm(w * 0.2) - 0.5) * 0.04) * cut(1.3, el);
-  col = mix(col, veg, top);
-  // sea rocks and stacks
-  float isRock = cut(0.35, B.a);
-  col = mix(col, rockC, isRock);
-  col = mix(col, vec3(0.86, 0.84, 0.76), isRock * cut(0.93, N.y) * cut(1.6, -h)); // where the birds sit
+  // the top: dry grass, gold, with tawny and yellow-brown patches. Green only in the shade of the stands.
+  if (top > 0.0) {
+    float stands = fbm(w * 0.02 + 30.0);
+    vec3 veg = mix(vec3(0.88, 0.72, 0.34), vec3(0.74, 0.57, 0.27), cut(0.5, fbm(w * 0.035 + 1.7)));
+    veg = mix(veg, vec3(0.60, 0.45, 0.22), cut(0.56, stands));
+    veg = mix(veg, vec3(0.93, 0.80, 0.45), cut(0.62, fbm(w * 0.06 + 50.0))); // bleached patches
+    veg = mix(veg, vec3(0.33, 0.36, 0.19), cut(0.63, stands));
+    veg *= mix(0.86, 1.0, smoothstep(0.30, 0.50, dot(normalize(vSmooth), uSun))); // hills get a soft shadow side
+    // Hollows are darker and crowns lighter, in steps, so the top of one hill
+    // stands out against the flank of the hill behind it.
+    float hillH = el - (-h + max(0.0, -w.y) * 0.03) - tall;
+    veg *= 0.80 + 0.13 * cut(2.5, hillH) + 0.12 * cut(6.5, hillH) + 0.10 * cut(11.0, hillH);
+    col = mix(col, veg, top);
+  }
+  // sea rocks and stacks: two dark tones, lit and shadowed
+  if (isRock > 0.0) {
+    vec3 rockC = mix(vec3(0.24, 0.20, 0.21), vec3(0.47, 0.40, 0.36), cut(0.30, dot(N, uSun) + 0.25 * (fbm(w * 0.35) - 0.5)));
+    col = mix(col, rockC, isRock);
+    col = mix(col, vec3(0.86, 0.84, 0.76), isRock * cut(0.93, N.y) * cut(1.6, -h)); // where the birds sit
+  }
 
   // ink: around every rock at the waterline, along the foot and the lip of the cliff
   float ink = inkLine(-0.12, h, 2.2) * isRock + (inkLine(1.62, el, 1.6) + inkLine(0.985, up, 1.8)) * (1.0 - isRock);

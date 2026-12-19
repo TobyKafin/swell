@@ -957,8 +957,23 @@ import { createMapView } from './mapview.js';
     bar.hidden = !KEYS[hints].length;
   }
   let last = 0, shown = '';
+  let fpsEl = null, fpsSum = 0, fpsN = 0, fpsMax = 0;
+  if (params.has('fps')) {
+    fpsEl = document.createElement('div');
+    fpsEl.style.cssText = 'position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:99;padding:3px 9px;border-radius:6px;background:rgba(20,30,36,.8);color:#ffe9a8;font:12px ui-monospace,monospace;pointer-events:none';
+    document.body.appendChild(fpsEl);
+  }
   function frame(ts) {
     const dt = clamp((ts - last) / 1000 || 0.016, 0.001, 0.05);
+    if (fpsEl && last) {
+      // debug, ?fps: frame time, averaged over half a second, with the worst frame in it
+      fpsSum += ts - last;
+      fpsMax = Math.max(fpsMax, ts - last);
+      if (++fpsN >= 30) {
+        fpsEl.textContent = (fpsSum / fpsN).toFixed(1) + ' ms  (worst ' + fpsMax.toFixed(0) + ')  ' + Math.round((1000 * fpsN) / fpsSum) + ' fps';
+        fpsSum = fpsN = fpsMax = 0;
+      }
+    }
     last = ts;
     clock += dt;
     if (mode !== shownMode) showMode();
