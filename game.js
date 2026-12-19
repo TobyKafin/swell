@@ -1480,6 +1480,14 @@ import { createMapView } from './mapview.js';
   // ---- Shaping the beach. The coast is locked until you switch this on. Then the dots appear
   // and the camera climbs to look almost straight down on the whole cove, bluffs and all.
   const EDIT_VIEW = { tilt: 70, yaw: 0, px: 0, py: -68, ph: 470 };
+  // The shaping view, raised and pushed seaward until the furthest dot is inside the picture.
+  function editView() {
+    let top = 0;
+    for (const p of inputs.shore) top = Math.max(top, p.y);
+    for (const f of inputs.features || []) top = Math.max(top, f.y + (f.r || 0) * 0.5);
+    const k = Math.max(1, (top + 30 + 68) / 328); // at k = 1 the picture reaches about y = 260
+    return Object.assign({}, EDIT_VIEW, { ph: EDIT_VIEW.ph * k, py: EDIT_VIEW.py - 60 * (k - 1) });
+  }
   function setEdit(on, quick) {
     on = !!on && mode === 'lineup';
     if (on === editMode) return;
@@ -1496,7 +1504,7 @@ import { createMapView } from './mapview.js';
       // pressed again during the flight home: home is still where that flight was headed
       editBack = Object.assign({}, camAnim && camAnim.save ? camAnim.to : cam);
       freeCam(); // from wherever the camera is now
-      camAnim = { to: EDIT_VIEW, t: 0, from: { tilt: cam.tilt, yaw: cam.yaw, px: cam.px, py: cam.py, ph: cam.ph } };
+      camAnim = { to: editView(), t: 0, from: { tilt: cam.tilt, yaw: cam.yaw, px: cam.px, py: cam.py, ph: cam.ph } };
     } else if (editBack) {
       const back = editBack;
       editBack = null;
@@ -1667,7 +1675,7 @@ import { createMapView } from './mapview.js';
     setEdit(true);
     sel = s0;
     camAnim = null;
-    Object.assign(cam, EDIT_VIEW, { follow: false });
+    Object.assign(cam, editView(), { follow: false });
     showCam(false);
     renderInspector();
   }
