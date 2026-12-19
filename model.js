@@ -87,6 +87,23 @@
       [[88, 150, 9, 6, 20, 2.5], [72, 128, 7, 5, -10, 2], [104, 196, 8, 5, 40, 3], [-150, 112, 8, 6, 10, 2.5], [-165, 172, 9, 6, -20, 3], [-30, 118, 3, 2, 0, 0.6]]
         .map(([x, y, r, w, ang, hgt]) => ({ type: 'rocks', x, y, r, w, ang, hgt }))),
   };
+  // Big River Beach, Mendocino, drawn from maps and descriptions at about 60% scale, sea (west)
+  // up the grid and +x north. Mendocino Bay: the long Mendocino Headlands on the north side keep
+  // the northwest wind and a good part of the swell off it, a shorter rocky head on the south. A
+  // broad flat sand beach at the back, and Big River coming out along its south end, under the
+  // high Highway 1 bridge that stands over the back of the beach. Sand bottom. The wave is a soft
+  // river-mouth peak where the swell meets the bar the river builds: mostly a long easy left
+  // from the south side across the mouth, with a shorter right off the bar, best on a small clean west
+  // swell at a high tide. Guides rate it easy and none too good, and so does this.
+  SPOTS.bigriver = {
+    shore: [[-200, 185], [-170, 180], [-140, 165], [-122, 120], [-112, 70], [-104, 22], [-96, 8], [-70, 8], [-60, 30], [-40, 52], [0, 60], [45, 66], [85, 74], [112, 100], [128, 150], [146, 205], [172, 240], [200, 250]].map(([x, y]) => ({ x, y, slope: 2.8 })),
+    slope: 2.8, barH: 0.5, barD: 75, barGap: 170,
+    bridge: { y: 26, x0: -150, x1: -20, h: 13 },
+    home: { x: -85, y: 175, r: 55 },
+    features: [{ type: 'bar', x: -15, y: 130, r: 45, w: 30, ang: -15, depth: 1.5 }].concat( // the river's bar, fanned out off the mouth. Its shape was found by searching for a peak with both a left and a right
+      [[150, 262, 10, 7, 20, 6], [122, 232, 7, 5, -10, 4], [176, 272, 8, 6, 30, 5], [104, 150, 5, 4, 10, 2], [-150, 205, 9, 6, -20, 5], [-152, 168, 7, 5, 30, 3.5], [-172, 215, 8, 6, 10, 4], [-118, 132, 5, 4, 0, 2]]
+        .map(([x, y, r, w, ang, hgt]) => ({ type: 'rocks', x, y, r, w, ang, hgt }))),
+  };
   const CALM = { swell2Ft: 0, period2: 8, dir2Deg: -25, group: 0.7 };
   const PRESETS = {
     mendo: Object.assign({}, SPOTS.mendo, CALM, { swellFt: 4.5, period: 14, dirDeg: -14, windKt: 4, windDeg: 0, tide: -0.2, fog: 0.7 }),
@@ -96,6 +113,7 @@
     victory: Object.assign({}, SPOTS.beach, CALM, { swellFt: 9, period: 9, dirDeg: 0, windKt: 28, windDeg: 180, tide: 0, swell2Ft: 4, period2: 7, dir2Deg: 30 }),
     big: Object.assign({}, SPOTS.point, CALM, { swellFt: 10, period: 18, dirDeg: 20, windKt: 6, windDeg: 0, tide: -0.2 }),
     arena: Object.assign({}, SPOTS.arena, CALM, { swellFt: 5, period: 15, dirDeg: -18, windKt: 5, windDeg: 0, tide: 0, fog: 0.3 }),
+    bigriver: Object.assign({}, SPOTS.bigriver, CALM, { swellFt: 3, period: 12, dirDeg: 6, windKt: 6, windDeg: 0, tide: 0.5, fog: 0.5 }),
     cove: Object.assign({}, SPOTS.cove, CALM, { swellFt: 4, period: 12, dirDeg: -12, windKt: 5, windDeg: 0, tide: 0.2 }),
   };
 

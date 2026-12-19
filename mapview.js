@@ -966,10 +966,54 @@ export function createMapView(canvas) {
     pier.position.set(p.x, 0, -p.y0);
   }
 
+  // A highway bridge over a river mouth: `inputs.bridge = { y, x0, x1, h }`, a deck running along
+  // the coast at height h on tall concrete piers. Scenery only, and it stands behind the beach.
+  const bridge = new THREE.Group();
+  let bridgeKey = '';
+  scene.add(bridge);
+  function buildBridge(sim) {
+    const b = sim.inp.bridge, key = b ? [b.y, b.x0, b.x1, b.h].join() : '';
+    bridge.visible = !!b;
+    if (key === bridgeKey) return;
+    bridgeKey = key;
+    bridge.traverse((o) => o.isMesh && o.geometry.dispose());
+    bridge.clear();
+    if (!b) return;
+    const len = b.x1 - b.x0, wide = 7, conc = mat(0xcfc8b6), shade = mat(0x9c988c), rail = mat(0xe6e0d0);
+    part(new THREE.BoxGeometry(len + 30, 0.7, wide), conc, bridge, len / 2, b.h, 0); // the deck, run on into the bluff at both ends
+    part(new THREE.BoxGeometry(len + 30, 1.5, wide * 0.5), shade, bridge, len / 2, b.h - 1.0, 0); // the girder under it
+    for (const sd of [-1, 1]) {
+      part(new THREE.BoxGeometry(len + 30, 0.16, 0.16), rail, bridge, len / 2, b.h + 1.3, sd * (wide / 2 - 0.15));
+      for (let d = -12; d <= len + 12; d += 3) part(new THREE.BoxGeometry(0.14, 1.0, 0.14), rail, bridge, d, b.h + 0.8, sd * (wide / 2 - 0.15));
+    }
+    const n = Math.max(2, Math.round(len / 32));
+    for (let k = 0; k <= n; k++) {
+      const d = (len * (k + 0.5)) / (n + 1), tall = b.h + 4;
+      part(new THREE.BoxGeometry(2.2, tall, wide * 0.62), conc, bridge, d, b.h - 1.6 - tall / 2, 0); // a pier, footed well below the sand
+      part(new THREE.BoxGeometry(3.4, 0.9, wide * 0.8), shade, bridge, d, b.h - 1.9, 0); // its cap
+    }
+    const byMat = new Map();
+    for (const o of bridge.children.slice()) {
+      o.updateMatrix();
+      const g = o.geometry.clone().applyMatrix4(o.matrix);
+      if (!byMat.has(o.material)) byMat.set(o.material, []);
+      byMat.get(o.material).push(g);
+      o.geometry.dispose();
+    }
+    bridge.clear();
+    for (const [material, list] of byMat) {
+      bridge.add(new THREE.Mesh(mergeGeometries(list), material));
+      for (const g of list) g.dispose();
+    }
+    inked(bridge, 0.09);
+    bridge.position.set(b.x0, 0, -b.y);
+  }
+
   // Find a stretch of dry sand for them. Runs each time the coast changes.
   function placeProps(sim) {
     lastSim = sim;
     buildPier(sim);
+    buildBridge(sim);
     let best = null;
     // the middle of the beach if there is one there, working outward if not
     for (const x of [-18, 18, -45, 45, -75, 75, -110, 110, -150, 150, -180, 180]) {
