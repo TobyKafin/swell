@@ -198,15 +198,18 @@ void main() {
   vec3 faceC = mix(vec3(0.20, 0.60, 0.78), vec3(0.50, 0.84, 0.90), step(0.5, fract(su * 0.5)));
   faceC = mix(faceC, vec3(0.78, 0.94, 0.95), cut(0.82, u) * (1.0 - t) * (1.0 - uRide)); // light catches the top of the shoulder
   if (uRide > 0.5) faceC = mix(vec3(0.56, 0.88, 0.90), vec3(0.10, 0.42, 0.66), smoothstep(0.0, 1.0, u)) * (0.94 + 0.12 * step(0.5, fract(su * 0.5)));
-  faceC = mix(BLACK, faceC, cut(mix(0.13, 0.09, uRide), fs));
-  float onFace = front * sk * cut(0.03, u);
+  // Riding, the lines start as nothing out on the flat and thicken as they climb, and the
+  // face's colour melts into the trough instead of stopping at an edge.
+  float grow = mix(1.0, smoothstep(0.02, 0.55, u), uRide);
+  faceC = mix(faceC, mix(BLACK, faceC, cut(mix(0.13, 0.10, uRide) * grow, fs)), mix(1.0, smoothstep(0.0, 0.3, u), uRide));
+  float onFace = front * sk * mix(cut(0.03, u), smoothstep(0.0, 0.4, u), uRide);
   col = mix(col, faceC, onFace);
   float line = cut(-0.13, q.loc) * (1.0 - cut(0.13, q.loc));
   col = mix(col, vec3(0.84, 0.96, 0.92), line * size * 0.9 * (1.0 - sk));
   col = mix(col, vec3(1.0, 0.99, 0.95), cut(-0.2, q.loc) * (1.0 - cut(0.18, q.loc)) * sk); // the lip itself, white
   col = mix(col, BLACK, cut(-0.26, q.loc) * (1.0 - cut(-0.2, q.loc)) * sk);  // black under the lip
   col = mix(col, BLACK, cut(0.18, q.loc) * (1.0 - cut(0.27, q.loc)) * sk);   // black over it
-  col = mix(col, BLACK, cut(-fw - 0.16, q.loc) * (1.0 - cut(-fw - 0.08, q.loc)) * sk); // black at the foot
+  col = mix(col, BLACK, cut(-fw - 0.16, q.loc) * (1.0 - cut(-fw - 0.08, q.loc)) * sk * (1.0 - uRide)); // black at the foot
 
   // wind: on a blown-out day, little white dabs all over the place
   float capV = 0.0;
