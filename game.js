@@ -421,6 +421,13 @@ import { createMapView } from './mapview.js';
     const wet = (x, y) => (S.sample(sim.h, x, y) > 0 ? waterLift(x, y) * vex : 0);
     // always above the board, or all you see of it is the underside, which is in the water
     const want = { x: cx, y: cy, h: Math.max(wet(cx, cy), wet(r.wx, r.wy)) * (1 - cv) + Math.max(wet(cx, cy) + 1.9, wet(r.wx, r.wy) + 1.4 + 0.3 * k) * cv + (1.7 + 0.8 * k) * (1 - cv), lx: r.wx - r.ex * (1 + 0.9 * k), ly: r.wy - r.ey * (1 + 0.9 * k), lh: wet(r.wx, r.wy) + 0.9 };
+    // The wave bends, and on a big one the wall down the line can stand between camera and rider.
+    // Walk the line of sight and lift the camera until it clears the water all the way.
+    const hr = want.lh;
+    for (let t = 0.15; t < 0.9; t += 0.15) {
+      const w = wet(cx + (r.wx - cx) * t, cy + (r.wy - cy) * t) + 0.35;
+      want.h = Math.max(want.h, Math.min((w - hr * t) / (1 - t), want.h + 6));
+    }
     const f = rideSnap ? 1 : Math.min(1, dt * 4);
     rideSnap = false;
     for (const q in want) rcam[q] += (want[q] - rcam[q]) * f;

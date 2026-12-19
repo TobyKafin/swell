@@ -780,7 +780,10 @@
     if (r.inBarrel) {
       r.barrelT += dt;
       r.score += 400 * r.sizeF * dt;
-      if (!wasIn) ev.push({ type: 'barrel' });
+      if (!wasIn && r.t - (r.barrelSaid === undefined ? -9 : r.barrelSaid) > 2.5) {
+        r.barrelSaid = r.t; // dipping in and out of one tube is one barrel, said once
+        ev.push({ type: 'barrel' });
+      }
     }
 
     let reason = null;

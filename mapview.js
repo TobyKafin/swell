@@ -231,8 +231,13 @@ void main() {
   col = mix(col, faceC, onFace);
   float line = cut(-0.13, q.loc) * (1.0 - cut(0.13, q.loc));
   col = mix(col, vec3(0.84, 0.96, 0.92), line * size * 0.9 * (1.0 - sk));
-  col = mix(col, vec3(1.0, 0.99, 0.95), cut(mix(-0.2, -0.02, q.tube), q.loc) * (1.0 - cut(0.18, q.loc)) * sk); // the lip itself, white
-  col = mix(col, BLACK, cut(-0.26, q.loc) * (1.0 - cut(-0.2, q.loc)) * sk * (1.0 - q.tube));  // black under the lip
+  // The lip itself, white. Its width is set in phase, which on a long swell is meters of face:
+  // from the bluff that reads well, but down at water level it paints a white shelf under the
+  // rider. There it is held to the top half meter.
+  float lipW = cut(mix(-0.2, -0.02, q.tube), q.loc) * (1.0 - cut(0.18, q.loc));
+  if (uRide > 0.5 && q.loc < 0.0) lipW *= 1.0 - smoothstep(0.3, 0.55, q.xm);
+  col = mix(col, vec3(1.0, 0.99, 0.95), lipW * sk);
+  col = mix(col, BLACK, cut(-0.26, q.loc) * (1.0 - cut(-0.2, q.loc)) * sk * (1.0 - q.tube) * (1.0 - uRide));  // black under the lip
   col = mix(col, BLACK, cut(0.18, q.loc) * (1.0 - cut(0.27, q.loc)) * sk);   // black over it
   col = mix(col, BLACK, cut(-fw - 0.16, q.loc) * (1.0 - cut(-fw - 0.08, q.loc)) * sk * (1.0 - uRide)); // black at the foot
 
@@ -296,7 +301,7 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
 }`;
 const LIP_FRAG = /* glsl */ `
-uniform vec3 uSky; uniform vec2 uFog; uniform float uTime; uniform vec4 uCutaway;
+uniform vec3 uSky; uniform vec2 uFog; uniform float uTime, uRide; uniform vec4 uCutaway;
 varying vec3 vPos; varying vec3 vRad; varying vec4 vInfo;
 float cut(float e, float v) { float a = fwidth(v) * 1.7 + 1e-5; return smoothstep(e - a, e + a, v); }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -329,7 +334,7 @@ void main() {
   // Inside is the roof of the tube: deep and dark.
   vec3 over = mix(mix(vec3(0.16, 0.52, 0.66), vec3(0.24, 0.62, 0.74), alt), mix(vec3(0.55, 0.84, 0.90), vec3(0.78, 0.94, 0.95), alt), smoothstep(0.3, 1.4, th));
   vec3 c = outside ? over : mix(vec3(0.04, 0.18, 0.32), vec3(0.09, 0.32, 0.48), alt);
-  c = mix(BLACK, c, max(cut(0.16, fs), outside ? 1.0 - smoothstep(0.2, 0.7, th) : 0.0)); // no lines on the back of the wave
+  c = mix(BLACK, c, max(cut(0.16, fs), outside ? max(uRide, 1.0 - smoothstep(0.2, 0.7, th)) : 0.0)); // no lines on the back of the wave, and from the water none on the outside at all
   // the falling edge: a black line, then white water
   c = mix(c, BLACK, cut(0.74, u) * (1.0 - cut(0.80, u)));
   c = mix(c, vec3(1.0, 0.99, 0.95), cut(0.80, u));
@@ -586,10 +591,14 @@ export function createMapView(canvas) {
   const lipEnd = { x: 0, y: 0, dx: 0, dy: 1, top: 0, R: 0, end: 0, foam: 0, hol: 0 };
   function lipAt(sim, x, y, n, out) {
     const sw = sim.sw1, h = S.sample(sim.h, x, y);
-    const m = S.waveAt(sim, x, y, n), brk = m / Math.max(S.sample(sim.M, x, y), 0.02);
+    const m = S.waveAt(sim, x, y, n);
     let dx = S.sample(sw.dx, x, y), dy = S.sample(sw.dy, x, y);
     const dn = Math.hypot(dx, dy) || 1;
     dx /= dn; dy /= dn;
+    // How close to breaking, averaged a few meters each way along the crest. Over a rock ledge it
+    // jumps about from cell to cell, and a lip sized cell by cell comes out as a row of shards.
+    const bk = (px, py) => m / Math.max(S.sample(sim.M, px, py), 0.02);
+    const brk = 0.4 * bk(x, y) + 0.3 * bk(x - dy * 3.5, y + dx * 3.5) + 0.3 * bk(x + dy * 3.5, y - dx * 3.5);
     // the same height the water shader gives the crest here
     const broken = sstep(0.96, 1.04, brk);
     const pitch = sstep(0.3, 0.98, brk) * (1 - sstep(1.02, 1.3, brk)) * sstep(0.4, 1.0, h);
@@ -600,7 +609,7 @@ export function createMapView(canvas) {
     const bed = Math.max(0.005, (S.sample(sim.h, x - 6 * dx, y - 6 * dy) - S.sample(sim.h, x + 6 * dx, y + 6 * dy)) / 12);
     const Hb = Math.min(m * S.sample(sw.Hs, x, y), S.GAM * Math.max(h, 0.1) * 1.15);
     const xi = bed / Math.sqrt(Math.max(Hb, 0.05) / L0);
-    const hol = Math.max(0, Math.min(1, (xi - 0.3) / 0.9 + 0.25 * sim.offshore * Math.min(1, sim.inp.windKt / 12)));
+    const hol = Math.max(0, Math.min(1, Math.max(0, Math.min(1, (xi - 0.3) / 0.9)) * (0.35 + 0.65 * (1 - sim.chop)) + 0.25 * sim.offshore * Math.min(1, sim.inp.windKt / 12))); // as rideCondAt in model.js
     const life = (1 - sstep(1.1, 1.35, brk)) * sstep(0.5, 1.2, h);
     out.x = x; out.y = y; out.dx = dx; out.dy = dy; out.top = top; out.hol = hol;
     out.R = top * (0.2 + 0.42 * hol) * life * (1 + 0.35 * U.uRide.value); // from the water it is drawn a size up, so a person fits
@@ -937,6 +946,20 @@ export function createMapView(canvas) {
     const jib = part(new THREE.BoxGeometry(5.5, 0.28, 0.28), mat(0xd8523c), pier, 3.4, deckH + 5.3, -(len - 3));
     jib.rotation.z = 0.12;
     part(new THREE.BoxGeometry(0.05, 3.2, 0.05), dark, pier, 5.6, deckH + 3.9, -(len - 3)); // the cable
+    // about 160 parts, drawn as one mesh per colour
+    const byMat = new Map();
+    for (const o of pier.children.slice()) {
+      o.updateMatrix();
+      const g = o.geometry.clone().applyMatrix4(o.matrix);
+      if (!byMat.has(o.material)) byMat.set(o.material, []);
+      byMat.get(o.material).push(g);
+      o.geometry.dispose();
+    }
+    pier.clear();
+    for (const [material, list] of byMat) {
+      pier.add(new THREE.Mesh(mergeGeometries(list), material));
+      for (const g of list) g.dispose();
+    }
     inked(pier, 0.07);
     pier.position.set(p.x, 0, -p.y0);
   }
