@@ -1192,6 +1192,10 @@ import { createMapView } from './mapview.js';
     if (mode === 'lineup') {
       if (dirty) recompute();
       stepLineup(dt);
+      // In the water the waves are drawn as they are on a ride, with lines up the face. They
+      // bend back toward whichever side the last ride peeled from, so nothing jumps at the pop-up.
+      const fl = (rideCond && rideCond.peelSign) || (spot && spot.peelSign) || 1;
+      mapView.faceLines(surfView ? [-S.sample(sim.sw1.dy, me.x, me.y) * fl, S.sample(sim.sw1.dx, me.x, me.y) * fl] : null);
       mapView.setSurfer(me.x, me.y, mouse.drag && mouse.drag.type === 'me' ? 0.6 : waterLift(me.x, me.y), me.heading, me.paddling, clock, dt, surfView);
       if (surfView) surfCam(dt);
       mapView.render(clock);

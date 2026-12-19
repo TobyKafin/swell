@@ -914,11 +914,15 @@ export function createMapView(canvas) {
   // prone: lying on the board ready to go, whether or not the arms are working
   // riding: { bank, crouch, wipe } once they are up on their feet. bank leans the board into
   // a turn, crouch folds them down, wipe (seconds since it went wrong) sends them tumbling.
+  let lines = null; // which way is along the crest, when the faces should be drawn with lines up them
+  const faceLines = (e) => { lines = e; };
   function setSurfer(x, y, lift, heading, paddling, t, dt, prone, riding) {
     pose += ((paddling || prone ? 1 : 0) - pose) * Math.min(1, dt * 5);
     stand += ((riding ? 1 : 0) - stand) * Math.min(1, dt * 9);
-    if (riding && riding.along) U.uRideE.value.set(riding.along[0], riding.along[1]);
-    U.uRide.value = riding ? 1 : 0; // the sea paints its faces to be read, not admired, while someone is on one
+    // riding or paddling, anyone down at water level gets the faces drawn to be read
+    const along = riding ? riding.along : lines;
+    if (along) U.uRideE.value.set(along[0], along[1]);
+    U.uRide.value = along ? 1 : 0; // the sea paints its faces to be read, not admired, while someone is on one
     stroke += ((paddling ? 1 : 0) - stroke) * Math.min(1, dt * 8);
     let d = heading - face;
     d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -1099,5 +1103,5 @@ export function createMapView(canvas) {
     const t = -camera.position.y / ray.y;
     return [camera.position.x + ray.x * t, -(camera.position.z + ray.z * t)];
   }
-  return { setSim, resize, render, setView, viewInfo, setSurfer, project, unproject, vex: () => U.uVex.value };
+  return { setSim, resize, render, setView, viewInfo, setSurfer, faceLines, project, unproject, vex: () => U.uVex.value };
 }
