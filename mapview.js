@@ -13,6 +13,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 // right size next to the surfer. Everything else (land, rocks, trees, shack, dog)
 // is life size at every zoom.
 export const BIG = 2.5;
+const REACH = 4; // by this zoom they are back to life size. In between: a little bigger than life.
 
 // Shared by both vertex and fragment shaders: read the fields at a world point and
 // work out which wave is passing and how tall the water stands.
@@ -130,8 +131,8 @@ void main() {
   col = mix(col, vec3(0.25, 0.40, 0.36), cut(0.44, reefV));
   // a few beds, not a rash
   float kelpV = (0.5 * vnoise(w * 0.022 + 50.0) + 0.5 * vnoise(w * 0.06 + 9.0)) * smoothstep(4.2, 5.0, d) * (1.0 - smoothstep(8.0, 9.5, d)) * (1.0 - q.broken);
-  col = mix(col, INK, cut(0.66, kelpV) * 0.5);
-  col = mix(col, vec3(0.30, 0.37, 0.16), cut(0.69, kelpV));
+  col = mix(col, INK, cut(0.715, kelpV) * 0.5);
+  col = mix(col, vec3(0.30, 0.37, 0.16), cut(0.74, kelpV));
 
   // swell: each wave is a lit front, a shadowed back, and a bright line along the crest
   float size = clamp(q.m * q.Hs / 0.9, 0.0, 1.0) * smoothstep(0.1, 0.6, d) * (1.0 - q.broken);
@@ -543,11 +544,11 @@ export function createMapView(canvas) {
     });
   }
 
-  let tilt = 52, yaw = 0, zoom = 1, sx = 0, sy = 150, lastSim = null, vw = 1, vh = 1, free = null, cur = { px: 0, py: 0, h: 100, zoom: 1 };
+  let tilt = 52, yaw = 0, zoom = 1, sx = 0, sy = 150, lastSim = null, vw = 1, vh = 1, free = null, cur = { px: 0, py: 0, h: 100, zoom: 1, big: 1 };
   // The camera circles a spot in the lineup. Tilt is how far down it looks (90 is
   // straight down). Yaw swings it around so you look off to the left or right.
   // Zooming in shrinks the surfer and the waves back toward life size. See BIG.
-  const ex = (k) => Math.max(1, k / zoom);
+  const ex = (k) => Math.max(1, Math.min(k, REACH / zoom));
   function placeCamera() {
     const th = (tilt * Math.PI) / 180, ya = (yaw * Math.PI) / 180;
     const half = Math.tan((camera.fov * Math.PI) / 360);
@@ -575,7 +576,7 @@ export function createMapView(canvas) {
       camera.lookAt(tx, 0, -ty);
     }
     camera.updateMatrixWorld();
-    cur = { px: camera.position.x, py: -camera.position.z, h: camera.position.y, zoom };
+    cur = { px: camera.position.x, py: -camera.position.z, h: camera.position.y, zoom, big: ex(BIG) };
   }
   const viewInfo = () => cur; // where the camera is, and how zoomed in it is
 

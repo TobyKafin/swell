@@ -994,11 +994,12 @@ import { createMapView } from './mapview.js';
   // Two cameras. Normally it circles the surfer: tilt, turn, zoom. Camera mode (the
   // button, or C) is a fly camera, like a first-person game: WASD moves you, two
   // fingers on the trackpad look around. It stays where you leave it.
-  const CAM0 = { tilt: 42, yaw: 0, zoom: 2.2, follow: true, px: 0, py: 0, ph: 80, flip: false };
+  // The default: up on the bluff, a little back and off to the right, looking at the surfer.
+  const CAM0 = { tilt: 15, yaw: -22, zoom: 2, follow: true, px: 0, py: 0, ph: 80, flip: false };
   const cam = Object.assign({}, CAM0);
   let camMode = false, camDrag = null;
   try {
-    const saved = JSON.parse(window.localStorage.getItem('swell.cam3') || 'null');
+    const saved = JSON.parse(window.localStorage.getItem('swell.cam4') || 'null');
     if (saved)
       Object.assign(cam, {
         tilt: clamp(+saved.tilt || CAM0.tilt, -30, 90), yaw: +saved.yaw || 0, zoom: clamp(+saved.zoom || CAM0.zoom, 1, 10),
@@ -1032,13 +1033,13 @@ import { createMapView } from './mapview.js';
     $('zoom').value = zoom;
     $('zoom').disabled = free; // flying, you zoom by getting closer
     // zoomed out, the surfer is drawn bigger than life. Say how much.
-    const big = Math.max(1, 2.5 / zoom);
+    const big = mapView.viewInfo().big;
     $('zoomVal').textContent = (free ? Math.round(cam.ph) + ' m up, ' : zoom.toFixed(1) + '×, ') + (big <= 1.001 ? 'true to scale' : 'surfer ' + big.toFixed(1) + '×');
     $('follow').checked = cam.follow;
     $('flip').checked = cam.flip;
     if (save)
       try {
-        window.localStorage.setItem('swell.cam3', JSON.stringify(cam));
+        window.localStorage.setItem('swell.cam4', JSON.stringify(cam));
       } catch (e) { /* fine */ }
   }
   // Let go of the surfer: the fly camera starts exactly where the circling one is now.

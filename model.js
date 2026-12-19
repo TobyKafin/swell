@@ -61,14 +61,14 @@
     reef: { shore: pts(flat(55), 3), slope: 3, barH: 0.3, barD: 60, barGap: 200, features: [{ type: 'reef', x: 10, y: 165, r: 50, w: 50, ang: 0, depth: 0.9 }] },
     cove: { shore: pts([165, 130, 92, 70, 60, 56, 60, 70, 92, 130, 165], 3.5), slope: 3.5, barH: 0.8, barD: 60, barGap: 170, features: [] },
   };
-  // A North Coast setup: a small rocky point, a reef off the end of it, sea stacks.
+  // A North Coast setup: a small cove between two rocky heads, a reef in the mouth, sea stacks.
   SPOTS.mendo = {
-    shore: pts([150, 148, 140, 118, 84, 64, 57, 55, 55, 56, 58], 4), slope: 4, barH: 0, barD: 70, barGap: 150,
+    shore: pts([192, 190, 172, 108, 70, 58, 66, 102, 166, 188, 192], 4), slope: 4, barH: 0, barD: 70, barGap: 150,
     features: [
-      { type: 'reef', x: 20, y: 150, r: 60, w: 32, ang: -25, depth: 1.1 },
-      { type: 'rocks', x: -140, y: 196, r: 18, w: 12, ang: 30, hgt: 8 },
-      { type: 'rocks', x: -112, y: 226, r: 9, w: 7, ang: 0, hgt: 4.5 },
-      { type: 'rocks', x: 150, y: 118, r: 11, w: 8, ang: -20, hgt: 3 },
+      { type: 'reef', x: 0, y: 150, r: 46, w: 26, ang: -15, depth: 1.1 },
+      { type: 'rocks', x: -150, y: 240, r: 16, w: 11, ang: 30, hgt: 8 },
+      { type: 'rocks', x: -118, y: 262, r: 8, w: 6, ang: 0, hgt: 4.5 },
+      { type: 'rocks', x: 138, y: 232, r: 10, w: 8, ang: -20, hgt: 5 },
     ],
   };
   const CALM = { swell2Ft: 0, period2: 8, dir2Deg: -25, group: 0.7 };
