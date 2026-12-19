@@ -142,3 +142,6 @@ label.check { display: flex; align-items: center; gap: 7px; font-size: 13px; cur
 label.check input { accent-color: var(--accent); margin: 0; }
 label.check + label.check { margin-top: -5px; }
 input[type=range]:disabled { opacity: 0.45; cursor: default; }
+.row { display: flex; gap: 6px; margin-bottom: 9px; }
+.row button { flex: 1; font-size: 12px; padding: 4px 6px; }
+.row button[hidden] { display: none; }

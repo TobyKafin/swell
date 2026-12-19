@@ -369,6 +369,8 @@ export function createMapView(canvas) {
           float el = landEl(w, h, texture2D(tB, tc).a);
           // only up on top, and only in clumps
           float ok = step(h, 0.0) * step(10.4, el) * step(0.47, fbm(w * 0.02 + 30.0));
+          // trees right in front of the lens step aside, so a low camera can still see the surf
+          ok *= smoothstep(70.0, 110.0, distance(cameraPosition.xz, vec2(w.x, -w.y)));
           float a = hash(w) * 0.9 - 0.45, ca = cos(a), sa = sin(a);
           vec3 q = position + normal * ${hull ? '0.13' : '0.0'}; // the hull is the tree, a little fatter, inside out
           vec3 p = vec3(q.x * ca - q.z * sa, q.y, q.x * sa + q.z * ca) * aInst.z * ok;

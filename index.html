@@ -129,8 +129,12 @@
   <div id="modeTag" class="float"></div>
   <div id="keys" class="float"></div>
   <section id="camPanel" class="float">
-    <h2>Camera <button id="camReset" title="Back to the default view">Reset</button></h2>
+    <h2>Camera <button id="camReset" title="Back to the default view, or your saved one">Reset</button></h2>
     <button id="camMode" title="Fly the camera: WASD moves, two fingers look around (C)">Move camera</button>
+    <div class="row">
+      <button id="camSave" title="Open the game on this view from now on">Save as default</button>
+      <button id="camFactory" title="Forget your saved view and use the built-in one">Original</button>
+    </div>
     <label class="check"><input type="checkbox" id="follow"> Follow the surfer</label>
     <label class="check"><input type="checkbox" id="flip"> Flip the look direction</label>
     <label>Tilt <span id="tiltVal"></span>

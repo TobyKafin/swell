@@ -995,14 +995,23 @@ import { createMapView } from './mapview.js';
   // button, or C) is a fly camera, like a first-person game: WASD moves you, two
   // fingers on the trackpad look around. It stays where you leave it.
   // The default: up on the bluff, a little back and off to the right, looking at the surfer.
-  const CAM0 = { tilt: 11, yaw: -13, zoom: 1.6, follow: true, px: 0, py: 0, ph: 80, flip: false };
+  const FACTORY = { tilt: 9, yaw: -13, zoom: 2, follow: true, px: 0, py: 0, ph: 80, flip: false };
+  // "Save as default" keeps a view of your own here. Reset goes back to it.
+  let CAM0 = Object.assign({}, FACTORY), ownDefault = false;
+  try {
+    const d = JSON.parse(window.localStorage.getItem('swell.camDefault') || 'null');
+    if (d && typeof d.tilt === 'number') {
+      CAM0 = Object.assign({}, FACTORY, d);
+      ownDefault = true;
+    }
+  } catch (e) { /* fine */ }
   const cam = Object.assign({}, CAM0);
   let camMode = false, camDrag = null;
   try {
-    const saved = JSON.parse(window.localStorage.getItem('swell.cam6') || 'null');
+    const saved = JSON.parse(window.localStorage.getItem('swell.cam8') || 'null');
     if (saved)
       Object.assign(cam, {
-        tilt: clamp(+saved.tilt || CAM0.tilt, -30, 90), yaw: +saved.yaw || 0, zoom: clamp(+saved.zoom || CAM0.zoom, 1, 10),
+        tilt: clamp(typeof saved.tilt === 'number' ? saved.tilt : CAM0.tilt, -30, 90), yaw: +saved.yaw || 0, zoom: clamp(+saved.zoom || CAM0.zoom, 1, 10),
         follow: saved.follow !== false, px: +saved.px || 0, py: +saved.py || 0, ph: +saved.ph || 80, flip: !!saved.flip,
       });
   } catch (e) { /* fine */ }
@@ -1015,7 +1024,7 @@ import { createMapView } from './mapview.js';
   }
   function showCam(save) {
     const free = !cam.follow;
-    cam.tilt = clamp(cam.tilt, free ? -30 : 10, 90); // only the fly camera can look up at the sky
+    cam.tilt = clamp(cam.tilt, free ? -30 : 4, 90); // only the fly camera can look up at the sky
     cam.zoom = clamp(cam.zoom, 1, 10);
     cam.yaw = ((((cam.yaw + 180) % 360) + 360) % 360) - 180; // keep turning past the back
     cam.ph = clamp(cam.ph, 1.2, 700);
@@ -1023,7 +1032,8 @@ import { createMapView } from './mapview.js';
     cam.py = clamp(cam.py, -500, 1200);
     mapView.setView(cam.tilt, cam.yaw, cam.zoom, free ? { x: cam.px, y: cam.py, h: cam.ph } : null);
     const zoom = free ? mapView.viewInfo().zoom : cam.zoom;
-    $('tilt').min = free ? -30 : 10;
+    $('tilt').min = free ? -30 : 4;
+    $('camFactory').hidden = !ownDefault;
     $('tilt').value = cam.tilt;
     $('yaw').value = cam.yaw;
     const t = Math.round(cam.tilt);
@@ -1039,7 +1049,7 @@ import { createMapView } from './mapview.js';
     $('flip').checked = cam.flip;
     if (save)
       try {
-        window.localStorage.setItem('swell.cam6', JSON.stringify(cam));
+        window.localStorage.setItem('swell.cam8', JSON.stringify(cam));
       } catch (e) { /* fine */ }
   }
   // Let go of the surfer: the fly camera starts exactly where the circling one is now.
@@ -1102,6 +1112,28 @@ import { createMapView } from './mapview.js';
   $('camMode').addEventListener('click', () => {
     setCamMode(!camMode);
     $('camMode').blur();
+  });
+  $('camSave').addEventListener('click', () => {
+    // whatever you are looking at now becomes the view the game opens with
+    CAM0 = Object.assign({}, cam);
+    ownDefault = true;
+    try {
+      window.localStorage.setItem('swell.camDefault', JSON.stringify(CAM0));
+    } catch (e) { /* fine */ }
+    showCam(true);
+    say('Saved. The game will open on this view, and Reset returns to it.');
+    $('camSave').blur();
+  });
+  $('camFactory').addEventListener('click', () => {
+    CAM0 = Object.assign({}, FACTORY);
+    ownDefault = false;
+    try {
+      window.localStorage.removeItem('swell.camDefault');
+    } catch (e) { /* fine */ }
+    Object.assign(cam, CAM0, { flip: cam.flip });
+    if (camMode) setCamMode(false);
+    showCam(true);
+    $('camFactory').blur();
   });
   $('camReset').addEventListener('click', () => {
     Object.assign(cam, CAM0, { flip: cam.flip });
