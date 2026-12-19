@@ -283,7 +283,8 @@ import { createMapView } from './mapview.js';
     // Broken water is a heap of lumps piled on top of the wave. The shader builds it from noise.
     // Here it is taken as most of its full height, so a board in the whitewater rides on the
     // heap and not inside it.
-    const broken = ss(0.96, 1.04, brk), band = ss(-0.65, -0.3, loc) * (1 - ss(0.3, 2.2, loc));
+    const nv = nearView() ? 0.05 : 0; // from the water the white starts a touch later, as in the shader
+    const broken = ss(0.96 + nv, 1.04 + nv, brk), band = ss(-0.65, -0.3, loc) * (1 - ss(0.3, 2.2, loc));
     const A = m * S.sample(a.HsShow, x, y);
     // the second swell rides on top, as it does in the shader
     const b = sim.sw2, two = b ? S.sample(b.HsShow, x, y) * 0.35 * Math.cos(b.w * (clock - S.sample(b.T, x, y))) * ss(0.5, 3.0, h) : 0;
@@ -470,7 +471,8 @@ import { createMapView } from './mapview.js';
     const tb = r.tube || 0;
     const floatH = hC + (Math.max(hC, hN - tp, hT + tp, hL - tr, hR + tr) - hC) * (1 - tb) + 0.08 * big;
     mapView.setSurfer(sx, sy, floatH / vex, Math.atan2(hy, hx), false, clock, dt, false,
-      { along: [r.ex, r.ey], tube: tubeNow, pitch: pitch * (1 - 0.7 * tb), roll: roll * (1 - 0.7 * tb), bank: -r.sign * clamp(r.turnV || 0, -2.5, 2.5) * 0.1, crouch: r.inBarrel ? 1 : clamp(1.2 - r.q / Math.max(r.c, 1), 0, 0.6), wipe });
+      { along: [r.ex, r.ey], tube: tubeNow, pitch: pitch * (1 - 0.7 * tb), roll: roll * (1 - 0.7 * tb), bank: -r.sign * clamp(r.turnV || 0, -2.5, 2.5) * 0.1, crouch: r.inBarrel ? 1 : clamp(1.2 - r.q / Math.max(r.c, 1), 0, 0.6), wipe,
+        cover: r.inBarrel ? 1 : clamp(((r.roof || 0) - 1) / 0.9, 0, 1) });
     mapView.render(clock);
   }
   function onSpace() {
@@ -991,7 +993,7 @@ import { createMapView } from './mapview.js';
 
   function endRide(reason) {
     const r = ride;
-    const wiped = reason === 'foam' || reason === 'lip' || reason === 'closeout' || reason === 'rocks' || reason === 'pier' || reason === 'bucked';
+    const wiped = reason === 'foam' || reason === 'lip' || reason === 'closeout' || reason === 'rocks' || reason === 'pier';
     session.score += r.score;
     session.waves++;
     if (wiped) session.wipeouts++;
@@ -1013,7 +1015,6 @@ import { createMapView } from './mapview.js';
       closeout: 'It closed out on you',
       rocks: 'You found the rocks',
       pier: 'You found the pier',
-      bucked: 'The chop bucked you off',
       beach: 'Rode it to the sand',
       faded: 'The wave backed off',
     };
@@ -1026,11 +1027,10 @@ import { createMapView } from './mapview.js';
       closeout: 'The whole wall came down at once. Nothing to be done but pick a better one.',
       rocks: 'They were on the map. They are always on the map.',
       pier: 'It has stood there for decades. It was not going to move for you.',
-      bucked: 'The wind has turned the sea into a ploughed field. Come back when it blows from the land.',
       beach: 'All the way in. Now you have to paddle back out.',
       faded: 'It rolled into deep water and went fat. Stay closer to the curl next time.',
     };
-    summary = { wiped, title: good ? 'Out into the channel' : titles[reason], note: good ? 'The wave ran out into deep water and let you go. That is how a good one ends.' : notes[reason], score: r.score, dist: r.dist, barrelT: r.barrelT, turns: r.turns, top: r.maxSpeed, newBest };
+    summary = { wiped, title: good ? 'Out into the channel' : titles[reason], note: good ? 'The wave ran out into deep water and let you go. That is how a good one ends.' : reason === 'faded' && !r.woke ? 'That one never stood up. Take off further in, or wait for a bigger one.' : notes[reason], score: r.score, dist: r.dist, barrelT: r.barrelT, turns: r.turns, top: r.maxSpeed, newBest };
     if (wiped) {
       mode = 'wipeout';
       wipeT = 0;
@@ -1080,7 +1080,7 @@ import { createMapView } from './mapview.js';
     ctx.fillRect(gx - 12, at(r.u || 0) - 2, 24, 4);
     if ((r.u || 0) > 0.97) hudText('going over the back: S', W / 2, H * 0.2, 18, '#ff9d8a', 'center', true);
     const cd = r.curl || 0;
-    hudText(cd < 1 ? 'the curl is on you' : cd > 14 ? 'way out in front. Slow down: A or D' : 'curl ' + cd.toFixed(0) + ' m behind', 16, 132, 13, cd < 1 ? '#ff9d8a' : cd > 14 ? '#ffd76a' : '#8ff0b2', 'left');
+    hudText(r.inBarrel ? (cd < 1 ? 'deep. Any deeper and it eats you' : 'in the pocket') : cd < 1 ? 'the curl is on you' : cd > 14 ? 'way out in front. Slow down: A or D' : 'curl ' + cd.toFixed(0) + ' m behind', 16, 132, 13, r.inBarrel ? '#bff6ee' : cd < 1 ? '#ff9d8a' : cd > 14 ? '#ffd76a' : '#8ff0b2', 'left');
   }
 
   // ---- Shared drawing ---------------------------------------------------------------------

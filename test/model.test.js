@@ -67,6 +67,16 @@ for (const [name, inp] of Object.entries(S.PRESETS)) {
       console.error(`   ${name}: rides should last ${need[0]} to ${need[1]} s at the best peak`);
       failed = true;
     }
+    // Point Arena is the barrel. A pilot who holds a line and never slows gets next to
+    // none of it; one who drags a hand to let the curl catch up gets a few seconds and comes out.
+    if (name === 'arena') {
+      const hi = S.trialRides(sim, c.x, c.y, 12, 1 / 60, undefined, 99), st = S.trialRides(sim, c.x, c.y, 12, 1 / 60, undefined, 2.5);
+      console.log(`   barrel     never slowing ${hi.tube.toFixed(1)} s, stalling into it ${st.tube.toFixed(1)} s of a ${st.secs.toFixed(1)} s ride`);
+      if (hi.tube > 1.5 || st.tube < 2 || st.tube > 8 || st.secs < 8) {
+        console.error('   arena: the barrel should be earned (under 1.5 s without slowing, 2 to 8 s stalling, and made)');
+        failed = true;
+      }
+    }
   }
 }
 // Popping up: at the best peak of the home break, sweep a few wave periods in small steps.

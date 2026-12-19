@@ -77,7 +77,8 @@ Wv wave(vec2 w) {
       q.tube = uTube * smoothstep(0.78, 0.93, q.brk) * (1.0 - smoothstep(1.0, 1.15, q.brk));
     }
   }
-  q.broken = smoothstep(0.96, 1.04, q.brk) * step(0.02, q.h);
+  // From the water the white starts a touch later, so the pocket right at the curl is still face.
+  q.broken = smoothstep(0.96 + 0.05 * uRide, 1.04 + 0.05 * uRide, q.brk) * step(0.02, q.h);
   // A wave about to throw has a wall for a front: the face goes nearly vertical under the lip.
   float wall = smoothstep(0.45, 1.0, q.brk) * (1.0 - smoothstep(1.05, 1.3, q.brk));
   q.crest = pow(0.5 + 0.5 * cos(q.loc), mix(1.3, 7.0, clamp(q.brk, 0.0, 1.0)) * (q.loc < 0.0 ? 1.0 + 8.0 * wall : 1.0));
@@ -334,11 +335,13 @@ void main() {
   // Inside is the roof of the tube: deep and dark.
   vec3 over = mix(mix(vec3(0.16, 0.52, 0.66), vec3(0.24, 0.62, 0.74), alt), mix(vec3(0.55, 0.84, 0.90), vec3(0.78, 0.94, 0.95), alt), smoothstep(0.3, 1.4, th));
   vec3 c = outside ? over : mix(vec3(0.04, 0.18, 0.32), vec3(0.09, 0.32, 0.48), alt);
-  c = mix(BLACK, c, max(cut(0.16, fs), outside ? max(uRide, 1.0 - smoothstep(0.2, 0.7, th)) : 0.0)); // no lines on the back of the wave, and from the water none on the outside at all
+  c = mix(BLACK, c, max(cut(0.16, fs), outside ? max(uRide, 1.0 - smoothstep(0.2, 0.7, th)) : uRide * smoothstep(0.7, 1.2, th))); // no lines on the back of the wave, and from the water none on the outside at all
   // the falling edge: a black line, then white water
-  c = mix(c, BLACK, cut(0.74, u) * (1.0 - cut(0.80, u)));
-  c = mix(c, vec3(1.0, 0.99, 0.95), cut(0.80, u));
-  c = mix(c, vec3(1.0, 0.99, 0.95), foam * (outside ? 1.0 : 0.6)); // once it has landed it is all whitewater
+  // (from the water the white edge is kept thin, or at a glancing angle the roof is all zebra)
+  float we = mix(0.80, 0.89, uRide);
+  c = mix(c, BLACK, cut(we - mix(0.06, 0.025, uRide), u) * (1.0 - cut(we, u)));
+  c = mix(c, vec3(1.0, 0.99, 0.95), cut(we, u));
+  c = mix(c, vec3(1.0, 0.99, 0.95), foam * (outside ? 1.0 : mix(0.6, 0.2, uRide))); // once it has landed it is all whitewater (from inside the tube the roof stays blue)
   float dist = length(cameraPosition - vPos);
   gl_FragColor = vec4(mix(c, uSky, smoothstep(uFog.x, uFog.y, dist) * 0.9), 1.0);
 }`;
@@ -595,10 +598,7 @@ export function createMapView(canvas) {
     let dx = S.sample(sw.dx, x, y), dy = S.sample(sw.dy, x, y);
     const dn = Math.hypot(dx, dy) || 1;
     dx /= dn; dy /= dn;
-    // How close to breaking, averaged a few meters each way along the crest. Over a rock ledge it
-    // jumps about from cell to cell, and a lip sized cell by cell comes out as a row of shards.
-    const bk = (px, py) => m / Math.max(S.sample(sim.M, px, py), 0.02);
-    const brk = 0.4 * bk(x, y) + 0.3 * bk(x - dy * 3.5, y + dx * 3.5) + 0.3 * bk(x + dy * 3.5, y - dx * 3.5);
+    const brk = S.crestBrk(sim, n, x, y, dx, dy); // smoothed along the crest: see model.js
     // the same height the water shader gives the crest here
     const broken = sstep(0.96, 1.04, brk);
     const pitch = sstep(0.3, 0.98, brk) * (1 - sstep(1.02, 1.3, brk)) * sstep(0.4, 1.0, h);
@@ -609,12 +609,12 @@ export function createMapView(canvas) {
     const bed = Math.max(0.005, (S.sample(sim.h, x - 6 * dx, y - 6 * dy) - S.sample(sim.h, x + 6 * dx, y + 6 * dy)) / 12);
     const Hb = Math.min(m * S.sample(sw.Hs, x, y), S.GAM * Math.max(h, 0.1) * 1.15);
     const xi = bed / Math.sqrt(Math.max(Hb, 0.05) / L0);
-    const hol = Math.max(0, Math.min(1, Math.max(0, Math.min(1, (xi - 0.3) / 0.9)) * (0.35 + 0.65 * (1 - sim.chop)) + 0.25 * sim.offshore * Math.min(1, sim.inp.windKt / 12))); // as rideCondAt in model.js
+    const hol = S.hollowOf(sim, xi);
     const life = (1 - sstep(1.1, 1.35, brk)) * sstep(0.5, 1.2, h);
     out.x = x; out.y = y; out.dx = dx; out.dy = dy; out.top = top; out.hol = hol;
     out.R = top * (0.2 + 0.42 * hol) * life * (1 + 0.35 * U.uRide.value); // from the water it is drawn a size up, so a person fits
     //        // a crumbler gets a small curl, a hollow wave one big enough to stand in
-    out.end = sstep(0.78, 0.93, brk) * (1.5 + 2.5 * hol); // only close to the curl, or it roofs over the face people ride on // how far round, in radians: a hollow one goes right over
+    out.end = S.lipTurn(brk, hol); // how far round, in radians. The rules read the same number: past 1.9 it is a roof.
     out.foam = sstep(1.0, 1.18, brk);
     return out;
   }
@@ -918,7 +918,8 @@ export function createMapView(canvas) {
   let pierKey = '';
   scene.add(pier);
   function buildPier(sim) {
-    const p = sim.inp.pier, key = p ? [p.x, p.y0, p.y1].join() : '';
+    // (the seabed under it is part of the key: reshape the coast and the piles are cut to fit again)
+    const p = sim.inp.pier, key = p ? [p.x, p.y0, p.y1, S.sample(sim.h, p.x, p.y0 + 20).toFixed(1), S.sample(sim.h, p.x, (p.y0 + p.y1) / 2).toFixed(1), S.sample(sim.h, p.x, p.y1).toFixed(1)].join() : '';
     pier.visible = !!p;
     if (key === pierKey) return;
     pierKey = key;
@@ -1055,7 +1056,7 @@ export function createMapView(canvas) {
     d = Math.atan2(Math.sin(d), Math.cos(d));
     face += d * Math.min(1, dt * (riding ? 14 : 6));
     surfer.position.set(x, lift * U.uVex.value + 0.045 * surfer.scale.x, -y);
-    U.uCutaway.value.set(x, surfer.position.y + 0.7 * surfer.scale.x, -y, riding ? 1.5 * surfer.scale.x : 0);
+    U.uCutaway.value.set(x, surfer.position.y + 0.7 * surfer.scale.x, -y, riding ? 1.35 * surfer.scale.x * (riding.cover || 0) : 0); // a window in the lip only while the lip is over them
     if (!free && zoom > 1 && (x !== sx || y !== sy)) {
       sx = x;
       sy = y;
