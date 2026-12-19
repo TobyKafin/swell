@@ -80,9 +80,11 @@ float fbm(vec2 p) {
 // behind the beach and the hills on top are scenery, and never touch the sim.
 float landEl(vec2 w, float h, float rock) {
   float el = -h + max(0.0, -w.y) * 0.03;
-  float bluff = smoothstep(1.5, 1.95, el + (fbm(w * 0.03 + 11.0) - 0.5) * 0.9);
+  // A sandstone cliff, close to vertical: the whole rise happens in about three meters of ground.
+  float bluff = smoothstep(1.5, 1.68, el + (fbm(w * 0.03 + 11.0) - 0.5) * 0.9);
   float hills = (fbm(w * 0.012 + 4.0) - 0.25) * 16.0 + (fbm(w * 0.05) - 0.5) * 3.0;
-  return el + (1.0 - step(0.2, rock)) * (bluff * 9.0 + max(0.0, hills) * 1.8 * smoothstep(2.0, 5.0, el));
+  float tall = 8.0 + 5.0 * fbm(w * 0.012 + 60.0); // 25 to 40 feet, depending where you stand
+  return el + (1.0 - step(0.2, rock)) * (bluff * tall + max(0.0, hills) * 1.8 * smoothstep(2.0, 5.0, el));
 }
 `;
 
@@ -212,23 +214,34 @@ void main() {
   // sand: one warm colour, a darker wet band, a line of wrack
   vec3 col = mix(vec3(0.72, 0.62, 0.44), vec3(0.93, 0.82, 0.58), cut(0.32, el + 0.1 * (fbm(w * 0.2) - 0.5)));
   col = mix(col, vec3(0.42, 0.33, 0.22), cut(0.6, fbm(w * vec2(0.45, 2.0))) * cut(0.45, el) * (1.0 - cut(0.7, el)));
-  // rock: two tones, lit and shadowed
+  // sea rock: two dark tones, lit and shadowed
   vec3 rockC = mix(vec3(0.24, 0.20, 0.21), vec3(0.47, 0.40, 0.36), cut(0.30, dot(N, uSun) + 0.25 * (fbm(w * 0.35) - 0.5)));
-  float bluffFace = cut(0.13, steep) * cut(1.3, el);
-  col = mix(col, rockC, bluffFace);
+  // the cliff: sandstone in beds, each bed its own tan, with a seam of ink between them
+  float tall = 8.0 + 5.0 * fbm(w * 0.012 + 60.0);
+  float up = (el - 1.6) / tall; // 0 at the foot, 1 at the lip
+  float bed = up * 4.0 + 0.6 * (fbm(w * 0.03 + 5.0) - 0.5); // beds dip and wander a little
+  float tone = hash(vec2(floor(bed), 3.0));
+  vec3 stone = mix(vec3(0.66, 0.48, 0.30), vec3(0.87, 0.71, 0.47), tone);
+  stone = mix(stone, vec3(0.50, 0.36, 0.26), cut(0.82, tone)); // now and then a dark iron bed
+  stone *= mix(0.74, 1.0, cut(0.12, dot(N, uSun))); // the shadow side
+  stone = mix(stone, INK, (1.0 - smoothstep(0.0, 1.0, abs(fract(bed) - 0.5) < 0.46 ? 1.0 : (0.5 - abs(fract(bed) - 0.5)) / (fwidth(bed) * 1.2 + 1e-4))) * 0.55);
+  // cracks running down the face
+  stone = mix(stone, INK, cut(0.71, fbm(vec2(dot(w, vec2(0.7, 0.7)) * 0.9, up * 1.5))) * 0.35);
+  float face = cut(0.13, steep) * cut(1.3, el) * (1.0 - cut(1.04, up));
+  col = mix(col, stone, face);
   // the top: gold prairie, green patches, dark scrub
   vec3 veg = mix(vec3(0.86, 0.72, 0.34), vec3(0.52, 0.62, 0.30), cut(0.5, fbm(w * 0.035 + 1.7)));
   veg = mix(veg, vec3(0.16, 0.30, 0.20), cut(0.56, fbm(w * 0.02 + 30.0)));
   veg *= mix(0.84, 1.0, cut(0.42, dot(N, uSun))); // hills get a shadow side
-  float top = cut(10.0, el + (fbm(w * 0.2) - 0.5) * 0.8) * (1.0 - cut(0.34, steep));
+  float top = cut(0.97, up + (fbm(w * 0.2) - 0.5) * 0.04) * cut(1.3, el);
   col = mix(col, veg, top);
   // sea rocks and stacks
   float isRock = cut(0.35, B.a);
   col = mix(col, rockC, isRock);
   col = mix(col, vec3(0.86, 0.84, 0.76), isRock * cut(0.93, N.y) * cut(1.6, -h)); // where the birds sit
 
-  // ink: around every rock at the waterline, along the foot and the lip of the bluff
-  float ink = inkLine(-0.12, h, 2.2) * isRock + inkLine(1.62, el, 1.6) * (1.0 - isRock) + inkLine(9.6, el, 1.6) * (1.0 - isRock);
+  // ink: around every rock at the waterline, along the foot and the lip of the cliff
+  float ink = inkLine(-0.12, h, 2.2) * isRock + (inkLine(1.62, el, 1.6) + inkLine(0.985, up, 1.8)) * (1.0 - isRock);
   col = mix(col, INK, clamp(ink, 0.0, 1.0) * 0.85);
 
   float dist = length(cameraPosition - vPos);
@@ -368,7 +381,7 @@ export function createMapView(canvas) {
           float h = texture2D(tA, tc).r;
           float el = landEl(w, h, texture2D(tB, tc).a);
           // only up on top, and only in clumps
-          float ok = step(h, 0.0) * step(10.4, el) * step(0.47, fbm(w * 0.02 + 30.0));
+          float ok = step(h, 0.0) * step(8.0 + 5.0 * fbm(w * 0.012 + 60.0) + 1.9, el) * step(0.47, fbm(w * 0.02 + 30.0));
           // trees right in front of the lens step aside, so a low camera can still see the surf
           ok *= smoothstep(70.0, 110.0, distance(cameraPosition.xz, vec2(w.x, -w.y)));
           float a = hash(w) * 0.9 - 0.45, ca = cos(a), sa = sin(a);
