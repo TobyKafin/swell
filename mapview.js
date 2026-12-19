@@ -305,7 +305,7 @@ export function createMapView(canvas) {
     uOut1: { value: new THREE.Vector2() }, uOut2: { value: new THREE.Vector2() }, uCell: { value: new THREE.Vector3(1 / NX, 1 / NY, S.GRID.DX) },
     uTime: { value: 0 }, uW1: { value: 1 }, uW2: { value: 1 }, uHas2: { value: 0 }, uGrp: { value: 0 }, uN1: { value: 8 },
     uWind: { value: 0 }, uChop: { value: 0 }, uLine: { value: 1 }, uWindDir: { value: new THREE.Vector2(0, 1) },
-    uVex: { value: BIG }, uVexLand: { value: 1 }, uFog: { value: new THREE.Vector2(700, 3200) },
+    uVex: { value: BIG }, uVexLand: { value: 1 }, uClear: { value: 1 }, uFog: { value: new THREE.Vector2(700, 3200) },
     uSky: { value: new THREE.Color() }, uSun: { value: new THREE.Vector3(-0.5, 0.78, 0.38).normalize() },
   };
 
@@ -409,7 +409,7 @@ export function createMapView(canvas) {
   const treeMat = (hull) =>
     new THREE.ShaderMaterial({
       uniforms: U, side: hull ? THREE.BackSide : THREE.FrontSide,
-      vertexShader: COMMON + `uniform float uVexLand; attribute vec3 aInst; attribute vec3 color; varying vec3 vC; varying vec3 vP; varying vec3 vN;
+      vertexShader: COMMON + `uniform float uVexLand, uClear; attribute vec3 aInst; attribute vec3 color; varying vec3 vC; varying vec3 vP; varying vec3 vN;
         void main() {
           vec2 w = aInst.xy;
           vec2 wc = clamp(w, vec2(uGrid.x, 0.0), vec2(uGrid.x + uGrid.y, uGrid.z));
@@ -420,8 +420,9 @@ export function createMapView(canvas) {
           // a few small stands, and the odd loner out in the grass
           float stand = step(0.6, fbm(w * 0.02 + 30.0)) * step(0.45, hash(w + 11.0));
           float ok = step(h, 0.0) * step(8.0 + 5.0 * fbm(w * 0.012 + 60.0) + 1.9, el) * max(stand, step(0.975, hash(w + 23.0)));
-          // trees right in front of the lens step aside, so a low camera can still see the surf
-          ok *= smoothstep(70.0, 110.0, distance(cameraPosition.xz, vec2(w.x, -w.y)));
+          // Following the surfer, trees right in front of the lens step aside so a low camera can
+          // still see the surf. The fly camera leaves them alone: you may walk up to a tree.
+          ok *= mix(1.0, smoothstep(70.0, 110.0, distance(cameraPosition.xz, vec2(w.x, -w.y))), uClear);
           // they all lean the same way, give or take, and no two are the same height
           float a = 0.2 + hash(w) * 1.4 - 0.7, ca = cos(a), sa = sin(a);
           vec3 q = position + normal * ${hull ? '0.085' : '0.0'}; // the hull is the tree, a little fatter, inside out
@@ -689,6 +690,7 @@ export function createMapView(canvas) {
   // freeAt = { x, y, h } switches to the fly camera. Otherwise it circles the surfer.
   function setView(tiltDeg, yawDeg, zoomBy, freeAt) {
     free = freeAt || null;
+    U.uClear.value = free ? 0 : 1; // only the follow camera needs trees out of its way
     tilt = tiltDeg;
     yaw = yawDeg;
     if (!free && zoomBy) setZoom(zoomBy);
