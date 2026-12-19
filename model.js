@@ -76,14 +76,14 @@
   // in the middle and rock reef on both sides. +x is north. Off the north head a rock ledge angles
   // out into the swell: the wave stands up steep on it and runs right (toward -x) as a fast hollow
   // wall, then backs off into the deep channel by the pier. That is The Point, and the ledge was
-  // found by searching for seconds in the barrel. South of the pier a smaller reef makes a short
-  // left. Rock shelves sit inside both, and a ship's boiler rusts in the shallows.
+  // found by searching for seconds in the barrel. South of the pier a smaller reef, also found
+  // by search, makes a longer, softer left that runs in toward the pier. Rock shelves sit inside both, and a ship's boiler rusts in the shallows.
   SPOTS.arena = {
     shore: [[-200, 150], [-170, 145], [-140, 120], [-110, 80], [-80, 55], [-40, 42], [0, 38], [40, 45], [70, 70], [95, 120], [115, 175], [140, 215], [170, 235], [200, 240]].map(([x, y]) => ({ x, y, slope: 5 })),
     slope: 5, barH: 0, barD: 70, barGap: 150,
     pier: { x: -18, y0: 16, y1: 135 },
-    features: [{ type: 'reef', x: 70, y: 225, r: 70, w: 28, ang: 50, depth: 1.7 }, { type: 'reef', x: -105, y: 150, r: 40, w: 22, ang: -35, depth: 1.3 }].concat(
-      [[88, 150, 9, 6, 20, 2.5], [72, 128, 7, 5, -10, 2], [104, 196, 8, 5, 40, 3], [-128, 128, 8, 6, 10, 2.5], [-150, 168, 9, 6, -20, 3], [-52, 92, 3, 2, 0, 0.6]]
+    features: [{ type: 'reef', x: 70, y: 225, r: 70, w: 28, ang: 50, depth: 1.7 }, { type: 'reef', x: -120, y: 140, r: 40, w: 18, ang: -40, depth: 1.3 }].concat(
+      [[88, 150, 9, 6, 20, 2.5], [72, 128, 7, 5, -10, 2], [104, 196, 8, 5, 40, 3], [-150, 112, 8, 6, 10, 2.5], [-165, 172, 9, 6, -20, 3], [-52, 92, 3, 2, 0, 0.6]]
         .map(([x, y, r, w, ang, hgt]) => ({ type: 'rocks', x, y, r, w, ang, hgt }))),
   };
   const CALM = { swell2Ft: 0, period2: 8, dir2Deg: -25, group: 0.7 };
