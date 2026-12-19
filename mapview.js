@@ -8,8 +8,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-export const VEX = 3.2; // waves are drawn this much taller than life, or you would not see them
-const VEX_LAND = 2.2;
+// Zoomed out, the surfer and the height of the waves are both drawn this many times
+// life size, or you would not see either. Same factor for both, so a wave is the
+// right size next to the surfer. Everything else (land, rocks, trees, shack, dog)
+// is life size at every zoom.
+export const BIG = 2.5;
 
 // Shared by both vertex and fragment shaders: read the fields at a world point and
 // work out which wave is passing and how tall the water stands.
@@ -78,7 +81,7 @@ float landEl(vec2 w, float h, float rock) {
   float el = -h + max(0.0, -w.y) * 0.03;
   float bluff = smoothstep(1.5, 1.95, el + (fbm(w * 0.03 + 11.0) - 0.5) * 0.9);
   float hills = (fbm(w * 0.012 + 4.0) - 0.25) * 16.0 + (fbm(w * 0.05) - 0.5) * 3.0;
-  return el + (1.0 - step(0.2, rock)) * (bluff * 5.0 + max(0.0, hills) * smoothstep(2.0, 5.0, el));
+  return el + (1.0 - step(0.2, rock)) * (bluff * 9.0 + max(0.0, hills) * 1.8 * smoothstep(2.0, 5.0, el));
 }
 `;
 
@@ -103,69 +106,71 @@ uniform vec2 uWindDir, uFog;
 uniform vec3 uSky, uSun;
 varying vec2 vW;
 varying vec3 vPos;
+// A hard edge that is still smooth at the pixel level. Everything here is painted
+// in flat colours with edges like this, the way a sign painter would.
+float cut(float e, float v) { float a = fwidth(v) * 0.9 + 1e-5; return smoothstep(e - a, e + a, v); }
+const vec3 INK = vec3(0.07, 0.17, 0.24);
 void main() {
   vec2 w = vW;
   Wv q = wave(w);
-  if (q.h < -0.4) discard;
-  float d = max(q.h, 0.0);
+  if (q.h < 0.0) discard;
+  float d = q.h;
 
-  // water, by depth. Sandbars and reefs show up because they are shallow.
-  // Cold water. Grey-green, not postcard blue.
-  vec3 col = mix(vec3(0.58, 0.72, 0.64), vec3(0.34, 0.60, 0.56), smoothstep(0.0, 1.4, d));
-  col = mix(col, vec3(0.15, 0.44, 0.46), smoothstep(1.0, 4.0, d));
-  col = mix(col, vec3(0.07, 0.30, 0.37), smoothstep(3.5, 9.0, d));
-  col = mix(col, vec3(0.05, 0.21, 0.30), smoothstep(8.0, 16.0, d));
-  // kelp beds, outside the break
-  float kelp = smoothstep(0.57, 0.63, fbm(w * 0.045 + 50.0)) * smoothstep(4.0, 5.5, d) * (1.0 - smoothstep(9.0, 12.0, d)) * (1.0 - q.broken);
-  kelp *= smoothstep(0.35, 0.6, fbm(w * vec2(0.5, 0.25) + 8.0)); // stringy, not blobby
-  col = mix(col, vec3(0.20, 0.19, 0.08), kelp * 0.55);
-  float rk = max(q.reef, q.rock) * exp(-d * 0.3) * (0.45 + 0.75 * fbm(w * 0.3));
-  col = mix(col, vec3(0.17, 0.24, 0.20), clamp(rk, 0.0, 0.6));
-  col *= 0.94 + 0.12 * fbm(w * 0.05 + 3.0);
+  // depth, in five flat bands with wobbly edges
+  float dw = d * (1.0 + 0.16 * (fbm(w * 0.03 + 2.0) - 0.5));
+  vec3 col = vec3(0.62, 0.86, 0.76);
+  col = mix(col, vec3(0.33, 0.72, 0.69), cut(0.7, dw));
+  col = mix(col, vec3(0.15, 0.55, 0.60), cut(2.0, dw));
+  col = mix(col, vec3(0.08, 0.41, 0.52), cut(4.5, dw));
+  col = mix(col, vec3(0.06, 0.30, 0.43), cut(8.5, dw));
 
-  // light it as a real surface: sun on the faces, sky in the glancing angles
-  vec3 N = normalize(cross(dFdx(vPos), dFdy(vPos)));
-  if (N.y < 0.0) N = -N;
-  vec2 rip = vec2(vnoise(w * 0.8 + uTime * 0.3) - 0.5, vnoise(w * 0.8 + 31.0 - uTime * 0.25) - 0.5);
-  N = normalize(N + vec3(rip.x, 0.0, rip.y) * (0.05 + 0.3 * uChop));
-  vec3 V = normalize(cameraPosition - vPos);
-  col += clamp((dot(N, uSun) - uSun.y) * 1.25, -0.22, 0.4) * vec3(0.75, 0.95, 0.92);
-  col += vec3(0.20) * smoothstep(0.8, 1.0, q.crest) * (1.0 - q.broken) * clamp(q.m * q.Hs * 0.6, 0.0, 1.0);
-  float fres = min(0.6, pow(1.0 - max(dot(N, V), 0.0), 3.0));
-  col = mix(col, uSky, fres * 0.5);
-  col += vec3(1.0, 0.97, 0.88) * pow(max(dot(reflect(-uSun, N), V), 0.0), 90.0) * 0.55;
+  // reef and kelp: flat patches with an inked edge
+  float reefV = max(q.reef, q.rock) * (0.75 + 0.5 * fbm(w * 0.12)) * (1.0 - smoothstep(2.5, 5.0, d));
+  col = mix(col, INK, cut(0.36, reefV) * 0.55);
+  col = mix(col, vec3(0.25, 0.40, 0.36), cut(0.44, reefV));
+  // a few beds, not a rash
+  float kelpV = (0.5 * vnoise(w * 0.022 + 50.0) + 0.5 * vnoise(w * 0.06 + 9.0)) * smoothstep(4.2, 5.0, d) * (1.0 - smoothstep(8.0, 9.5, d)) * (1.0 - q.broken);
+  col = mix(col, INK, cut(0.66, kelpV) * 0.5);
+  col = mix(col, vec3(0.30, 0.37, 0.16), cut(0.69, kelpV));
 
-  // wind: streaks along the wind, and whitecaps when it blows
+  // swell: each wave is a lit front, a shadowed back, and a bright line along the crest
+  float size = clamp(q.m * q.Hs / 0.9, 0.0, 1.0) * smoothstep(0.1, 0.6, d) * (1.0 - q.broken);
+  float front = cut(-1.15, q.loc) * (1.0 - cut(-0.12, q.loc)); // loc < 0 is the shoreward face
+  float back = cut(0.12, q.loc) * (1.0 - cut(1.3, q.loc));
+  col = mix(col, col * 1.22 + 0.04, front * size * 0.8);
+  col = mix(col, col * 0.80, back * size * 0.9);
+  float line = cut(-0.13, q.loc) * (1.0 - cut(0.13, q.loc));
+  col = mix(col, vec3(0.84, 0.96, 0.92), line * size * 0.9);
+
+  // wind: on a blown-out day, little white dabs all over the place
+  float caps = cut(0.80 - 0.12 * uChop, fbm(w * 0.22 - uWindDir * uTime * 0.9) * (0.75 + 0.5 * vnoise(w * 1.3)));
+  caps *= step(0.25, uChop) * smoothstep(1.2, 3.0, d);
   vec2 wp = vec2(-uWindDir.y, uWindDir.x);
-  float streak = fbm(vec2(dot(w, wp) * 0.16, dot(w, uWindDir) * 0.03 - uTime * uWind * 0.5));
-  col += (streak - 0.5) * 0.22 * uWind * uWind;
-  float caps = smoothstep(0.80 - 0.14 * uChop, 0.88, fbm(w * 0.22 - uWindDir * uTime * 0.9) * (0.75 + 0.5 * vnoise(w * 1.3)));
-  caps *= uChop * smoothstep(1.2, 3.0, d) * step(0.25, uChop);
+  float streak = cut(0.62, fbm(vec2(dot(w, wp) * 0.2, dot(w, uWindDir) * 0.035 - uTime * uWind * 0.5)));
+  col = mix(col, col * 1.12, streak * uWind * 0.8);
 
-  // whitewater: a bright bore at the front of each broken wave, lace left behind
-  float fn = fbm(w * 0.3 + vec2(0.0, uTime * 0.2));
-  float band = smoothstep(-0.6, -0.28, q.loc) * (1.0 - smoothstep(0.1, 2.9, q.loc));
-  float foam = q.broken * band * (0.45 + 0.9 * fn);
-  float lace = (1.0 - smoothstep(0.45, 1.5, q.M)) * smoothstep(0.46, 0.7, fbm(w * 0.16 - vec2(0.0, uTime * 0.05))) * 0.5;
-  foam = clamp(foam + lace * step(0.02, q.h) + caps, 0.0, 1.0);
-  vec3 white = vec3(1.0) * (0.86 + 0.14 * clamp(dot(N, uSun) + 0.4, 0.0, 1.0));
-  col = mix(col, white, foam);
+  // whitewater: a white shape with scalloped edges and an ink outline
+  float fn = fbm(w * 0.16 + vec2(0.0, uTime * 0.15));
+  float band = smoothstep(-0.65, -0.3, q.loc) * (1.0 - smoothstep(0.3, 3.0, q.loc));
+  float foamV = q.broken * band * (0.55 + 0.9 * fn);
+  float laceV = (1.0 - smoothstep(0.45, 1.5, q.M)) * fbm(w * 0.11 - vec2(0.0, uTime * 0.04)) * step(0.02, q.h) * 0.95;
+  foamV = max(max(foamV, laceV), caps * 0.7);
+  col = mix(col, INK, cut(0.40, foamV) * 0.6);
+  col = mix(col, vec3(0.80, 0.93, 0.90), cut(0.47, foamV));
+  col = mix(col, vec3(1.0, 0.99, 0.95), cut(0.58, foamV));
 
   // the line where an average wave starts to break
   float bl = 1.0 - smoothstep(0.0, 1.6, abs(q.M - 1.0) / max(fwidth(q.M), 1e-4));
   bl *= step(0.5, fract((w.x + w.y) * 0.1)) * step(0.4, q.h) * uLine;
-  col = mix(col, vec3(1.0, 0.92, 0.55), bl * 0.45);
+  col = mix(col, vec3(1.0, 0.86, 0.42), bl * 0.7);
 
-  // the thin white edge where water meets sand
-  float sw = 0.10 + 0.07 * sin(q.ph);
-  float edge = smoothstep(sw, sw * 0.4, q.h) * step(0.0, q.h);
-  col = mix(col, vec3(1.0), edge * 0.85);
+  // the wash on the sand: white, breathing in and out with the waves
+  float sw = 0.16 + 0.09 * sin(q.ph);
+  col = mix(col, vec3(1.0, 0.99, 0.95), 1.0 - cut(sw, q.h));
 
   float dist = length(cameraPosition - vPos);
-  col = mix(col, uSky, smoothstep(uFog.x, uFog.y, dist));
-  // shallow water is see-through, so the sand and reef show
-  float alpha = max(mix(0.45, 1.0, smoothstep(0.0, 1.3, q.h)), max(foam, edge));
-  gl_FragColor = vec4(col, alpha);
+  col = mix(col, uSky, smoothstep(uFog.x, uFog.y, dist) * 0.9);
+  gl_FragColor = vec4(col, 1.0);
 }`;
 
 const GROUND_VERT = COMMON + /* glsl */ `
@@ -188,6 +193,10 @@ uniform vec2 uFog;
 uniform vec3 uSky, uSun;
 varying vec2 vW;
 varying vec3 vPos;
+float cut(float e, float v) { float a = fwidth(v) * 0.9 + 1e-5; return smoothstep(e - a, e + a, v); }
+// 1 on a contour line of v at e, about px pixels wide
+float inkLine(float e, float v, float px) { return 1.0 - smoothstep(0.0, 1.0, abs(v - e) / (fwidth(v) * px + 1e-5)); }
+const vec3 INK = vec3(0.13, 0.10, 0.09);
 void main() {
   vec2 w = vW;
   vec2 wc = clamp(w, vec2(uGrid.x, 0.0), vec2(uGrid.x + uGrid.y, uGrid.z));
@@ -196,34 +205,33 @@ void main() {
   vec4 B = texture2D(tB, tc);
   vec3 N = normalize(cross(dFdx(vPos), dFdy(vPos)));
   if (N.y < 0.0) N = -N;
+  float el = landEl(w, h, B.a);
+  float steep = 1.0 - N.y;
 
-  vec3 sand = vec3(0.74, 0.69, 0.60) * (0.9 + 0.18 * fbm(w * 1.3));
-  vec3 rockC = vec3(0.27, 0.25, 0.24) * (0.55 + 0.9 * fbm(w * 0.5 + 9.0));
-  vec3 col;
-  if (h > 0.0) {
-    // seabed, seen through shallow water
-    col = mix(sand * 0.85, vec3(0.30, 0.42, 0.40), smoothstep(0.0, 2.5, h));
-    col = mix(col, vec3(0.16, 0.19, 0.17) * (0.6 + 0.8 * fbm(w * 0.4)), clamp(max(B.b, B.a), 0.0, 1.0) * 0.85);
-  } else {
-    float el = landEl(w, h, B.a);
-    col = mix(sand * 0.72, sand, smoothstep(0.0, 0.5, el)); // wet sand by the water
-    // a wrack line of kelp and driftwood
-    col = mix(col, vec3(0.30, 0.26, 0.19), smoothstep(0.62, 0.72, fbm(w * vec2(0.5, 2.2))) * smoothstep(0.25, 0.4, el) * (1.0 - smoothstep(0.5, 0.75, el)) * 0.8);
-    // the bluff face: dark rock wherever it is steep
-    col = mix(col, rockC, smoothstep(0.10, 0.30, 1.0 - N.y) * step(1.2, el));
-    // on top: coastal prairie, gold and green, with dark clumps of cypress and scrub
-    vec3 veg = mix(vec3(0.60, 0.56, 0.31), vec3(0.33, 0.43, 0.24), fbm(w * 0.06 + 1.7));
-    veg *= 0.84 + 0.32 * vnoise(w * 0.9);
-    veg = mix(veg, vec3(0.11, 0.20, 0.13), smoothstep(0.50, 0.60, fbm(w * 0.02 + 30.0)) * 0.7);
-    col = mix(col, veg, smoothstep(5.6, 6.6, el + (fbm(w * 0.25) - 0.5) * 1.2) * smoothstep(0.45, 0.2, 1.0 - N.y));
-  }
-  col = mix(col, rockC, smoothstep(0.2, 0.55, B.a) * step(h, 0.15));
-  // sea rocks: pale on top where the birds sit
-  col = mix(col, vec3(0.62, 0.61, 0.57), smoothstep(0.2, 0.55, B.a) * step(h, -1.2) * smoothstep(0.8, 0.95, N.y) * 0.5);
-  col *= 0.5 + 0.72 * clamp(dot(N, uSun), 0.0, 1.0);
+  // sand: one warm colour, a darker wet band, a line of wrack
+  vec3 col = mix(vec3(0.72, 0.62, 0.44), vec3(0.93, 0.82, 0.58), cut(0.32, el + 0.1 * (fbm(w * 0.2) - 0.5)));
+  col = mix(col, vec3(0.42, 0.33, 0.22), cut(0.6, fbm(w * vec2(0.45, 2.0))) * cut(0.45, el) * (1.0 - cut(0.7, el)));
+  // rock: two tones, lit and shadowed
+  vec3 rockC = mix(vec3(0.24, 0.20, 0.21), vec3(0.47, 0.40, 0.36), cut(0.30, dot(N, uSun) + 0.25 * (fbm(w * 0.35) - 0.5)));
+  float bluffFace = cut(0.13, steep) * cut(1.3, el);
+  col = mix(col, rockC, bluffFace);
+  // the top: gold prairie, green patches, dark scrub
+  vec3 veg = mix(vec3(0.86, 0.72, 0.34), vec3(0.52, 0.62, 0.30), cut(0.5, fbm(w * 0.035 + 1.7)));
+  veg = mix(veg, vec3(0.16, 0.30, 0.20), cut(0.56, fbm(w * 0.02 + 30.0)));
+  veg *= mix(0.84, 1.0, cut(0.42, dot(N, uSun))); // hills get a shadow side
+  float top = cut(10.0, el + (fbm(w * 0.2) - 0.5) * 0.8) * (1.0 - cut(0.34, steep));
+  col = mix(col, veg, top);
+  // sea rocks and stacks
+  float isRock = cut(0.35, B.a);
+  col = mix(col, rockC, isRock);
+  col = mix(col, vec3(0.86, 0.84, 0.76), isRock * cut(0.93, N.y) * cut(1.6, -h)); // where the birds sit
+
+  // ink: around every rock at the waterline, along the foot and the lip of the bluff
+  float ink = inkLine(-0.12, h, 2.2) * isRock + inkLine(1.62, el, 1.6) * (1.0 - isRock) + inkLine(9.6, el, 1.6) * (1.0 - isRock);
+  col = mix(col, INK, clamp(ink, 0.0, 1.0) * 0.85);
 
   float dist = length(cameraPosition - vPos);
-  col = mix(col, uSky, smoothstep(uFog.x, uFog.y, dist));
+  col = mix(col, uSky, smoothstep(uFog.x, uFog.y, dist) * 0.9);
   gl_FragColor = vec4(col, 1.0);
 }`;
 
@@ -268,7 +276,7 @@ export function createMapView(canvas) {
     uOut1: { value: new THREE.Vector2() }, uOut2: { value: new THREE.Vector2() }, uCell: { value: new THREE.Vector3(1 / NX, 1 / NY, S.GRID.DX) },
     uTime: { value: 0 }, uW1: { value: 1 }, uW2: { value: 1 }, uHas2: { value: 0 }, uGrp: { value: 0 }, uN1: { value: 8 },
     uWind: { value: 0 }, uChop: { value: 0 }, uLine: { value: 1 }, uWindDir: { value: new THREE.Vector2(0, 1) },
-    uVex: { value: VEX }, uVexLand: { value: VEX_LAND }, uFog: { value: new THREE.Vector2(700, 3200) },
+    uVex: { value: BIG }, uVexLand: { value: 1 }, uFog: { value: new THREE.Vector2(700, 3200) },
     uSky: { value: new THREE.Color() }, uSun: { value: new THREE.Vector3(-0.5, 0.78, 0.38).normalize() },
   };
 
@@ -294,7 +302,7 @@ export function createMapView(canvas) {
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
 
   const ground = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: U, vertexShader: GROUND_VERT, fragmentShader: GROUND_FRAG, side: THREE.DoubleSide }));
-  const water = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: U, vertexShader: WATER_VERT, fragmentShader: WATER_FRAG, side: THREE.DoubleSide, transparent: true, depthWrite: false }));
+  const water = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: U, vertexShader: WATER_VERT, fragmentShader: WATER_FRAG, side: THREE.DoubleSide }));
   ground.frustumCulled = water.frustumCulled = false;
   water.renderOrder = 1;
   scene.add(ground, water);
@@ -305,11 +313,20 @@ export function createMapView(canvas) {
     new THREE.ShaderMaterial({
       uniforms: U, side: THREE.BackSide, depthWrite: false,
       vertexShader: 'varying vec3 vD; void main() { vD = position; gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0); }',
-      fragmentShader: `uniform vec3 uSky, uSun; varying vec3 vD;
+      fragmentShader: `uniform vec3 uSky; varying vec3 vD;
         void main() {
           vec3 d = normalize(vD);
-          vec3 c = mix(uSky, vec3(0.56, 0.71, 0.82), smoothstep(0.05, 0.5, d.y));
-          c += vec3(0.30, 0.16, 0.02) * pow(max(dot(d, normalize(vec3(uSun.x, 0.12, uSun.z))), 0.0), 6.0) * (1.0 - smoothstep(0.0, 0.4, d.y));
+          // the sun sits on the horizon straight out to sea, and throws rays
+          vec2 p = vec2(atan(d.x, -d.z), d.y - 0.02);
+          float r = length(p), a = atan(p.y, p.x);
+          float ray = smoothstep(-0.04, 0.04, sin(a * 15.0));
+          vec3 c = mix(vec3(0.97, 0.62, 0.24), vec3(1.0, 0.82, 0.42), ray);
+          c = mix(c, vec3(0.99, 0.88, 0.62), smoothstep(0.5, 1.5, r)); // rays fade into evening sky
+          c = mix(c, vec3(0.72, 0.86, 0.88), smoothstep(1.2, 2.4, r));
+          // low down, everything melts into the same haze the sea fades to
+          c = mix(uSky, c, smoothstep(0.0, 0.07, d.y) * 0.85 + 0.15 * (1.0 - smoothstep(0.2, 0.6, r)));
+          c = mix(c, vec3(0.13, 0.10, 0.09), (1.0 - smoothstep(0.002, 0.005, abs(r - 0.052))) * 0.8);
+          c = mix(c, vec3(1.0, 0.93, 0.62), 1.0 - smoothstep(0.047, 0.051, r));
           gl_FragColor = vec4(c, 1.0);
         }`,
     })
@@ -326,7 +343,7 @@ export function createMapView(canvas) {
     g.setAttribute('color', new THREE.BufferAttribute(c, 3));
     return g;
   };
-  const blob = (x, y, z, sx, sy, sz) => tint(new THREE.SphereGeometry(1, 7, 5).scale(sx, sy, sz).translate(x, y, z), 0.09, 0.19, 0.12);
+  const blob = (x, y, z, sx, sy, sz) => tint(new THREE.SphereGeometry(1, 9, 6).scale(sx, sy, sz).translate(x, y, z), 0.09, 0.19, 0.12);
   const treeGeo = new THREE.InstancedBufferGeometry().copy(
     mergeGeometries([
       tint(new THREE.CylinderGeometry(0.25, 0.4, 2.2, 5).translate(0, 1.1, 0), 0.22, 0.17, 0.13),
@@ -336,13 +353,12 @@ export function createMapView(canvas) {
   const NT = 3200, inst = new Float32Array(NT * 3);
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < NT; i++) inst.set([-1000 + rnd() * 2000, -400 + rnd() * 700, 1.0 + rnd() * 1.3], i * 3);
+  for (let i = 0; i < NT; i++) inst.set([-1000 + rnd() * 2000, -400 + rnd() * 700, 2.0 + rnd() * 1.4], i * 3);
   treeGeo.setAttribute('aInst', new THREE.InstancedBufferAttribute(inst, 3));
   treeGeo.instanceCount = NT;
-  const trees = new THREE.Mesh(
-    treeGeo,
+  const treeMat = (hull) =>
     new THREE.ShaderMaterial({
-      uniforms: U,
+      uniforms: U, side: hull ? THREE.BackSide : THREE.FrontSide,
       vertexShader: COMMON + `uniform float uVexLand; attribute vec3 aInst; attribute vec3 color; varying vec3 vC; varying vec3 vP; varying vec3 vN;
         void main() {
           vec2 w = aInst.xy;
@@ -351,29 +367,43 @@ export function createMapView(canvas) {
           float h = texture2D(tA, tc).r;
           float el = landEl(w, h, texture2D(tB, tc).a);
           // only up on top, and only in clumps
-          float ok = step(h, 0.0) * step(6.4, el) * step(0.47, fbm(w * 0.02 + 30.0));
+          float ok = step(h, 0.0) * step(10.4, el) * step(0.47, fbm(w * 0.02 + 30.0));
           float a = hash(w) * 0.9 - 0.45, ca = cos(a), sa = sin(a);
-          vec3 p = vec3(position.x * ca - position.z * sa, position.y, position.x * sa + position.z * ca) * aInst.z * ok;
+          vec3 q = position + normal * ${hull ? '0.13' : '0.0'}; // the hull is the tree, a little fatter, inside out
+          vec3 p = vec3(q.x * ca - q.z * sa, q.y, q.x * sa + q.z * ca) * aInst.z * ok;
           vP = vec3(w.x, el * uVexLand, -w.y) + p;
           vN = vec3(normal.x * ca - normal.z * sa, normal.y, normal.x * sa + normal.z * ca);
-          vC = color * (0.8 + 0.5 * hash(w + 3.0));
+          vC = color * (0.85 + 0.4 * hash(w + 3.0));
           gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);
         }`,
       fragmentShader: `uniform vec3 uSky, uSun; uniform vec2 uFog; varying vec3 vC; varying vec3 vP; varying vec3 vN;
         void main() {
-          vec3 c = vC * (0.55 + 1.1 * clamp(dot(normalize(vN), uSun), 0.0, 1.0));
-          gl_FragColor = vec4(mix(c, uSky, smoothstep(uFog.x, uFog.y, length(cameraPosition - vP))), 1.0);
+          vec3 c = ${hull ? 'vec3(0.10, 0.08, 0.07)' : 'vC * mix(0.75, 1.9, smoothstep(0.28, 0.34, dot(normalize(vN), uSun)))'};
+          gl_FragColor = vec4(mix(c, uSky, smoothstep(uFog.x, uFog.y, length(cameraPosition - vP)) * 0.9), 1.0);
         }`,
-    })
-  );
-  trees.frustumCulled = false;
-  scene.add(trees);
+    });
+  for (const hull of [false, true]) {
+    const t = new THREE.Mesh(treeGeo, treeMat(hull));
+    t.frustumCulled = false;
+    scene.add(t);
+  }
 
   // The surfer. Built about three times life size, or they would be four pixels of nothing.
   const sun = new THREE.DirectionalLight(0xffffff, 2.2);
   sun.position.copy(U.uSun.value);
   scene.add(sun, new THREE.HemisphereLight(0xdff3ff, 0x2a6f80, 1.6));
-  const mat = (c) => new THREE.MeshLambertMaterial({ color: c });
+  const mat = (c) => new THREE.MeshToonMaterial({ color: c });
+  const inkMat = new THREE.MeshBasicMaterial({ color: 0x1a1512, side: THREE.BackSide });
+  // Outline a model the cheap old way: every part gets a slightly bigger, inside-out, black twin.
+  const inked = (root, grow) => {
+    const parts = [];
+    root.traverse((o) => o.isMesh && parts.push(o));
+    for (const o of parts) {
+      const g = o.geometry.clone(), p = g.attributes.position, n = g.attributes.normal;
+      for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) + n.getX(i) * grow / o.scale.x, p.getY(i) + n.getY(i) * grow / o.scale.y, p.getZ(i) + n.getZ(i) * grow / o.scale.z);
+      o.add(new THREE.Mesh(g, inkMat));
+    }
+  };
   const suit = mat(0x1c2328), skin = mat(0xd9a57e);
   const part = (geo, m, parent, x, y, z) => {
     const o = new THREE.Mesh(geo, m);
@@ -396,7 +426,6 @@ export function createMapView(canvas) {
   lean.rotation.z = 0.22;
   part(new THREE.BoxGeometry(0.035, 2.0, 0.02), mat(0xd8523c), lean, 0, 0, 1.1).scale.set(1 / 0.27, 1 / 1.3, 1);
   shack.rotation.set(0, 0.55, 0.07); // door toward the camera, so you can see it
-  shack.scale.setScalar(4.5);
 
   const fur = mat(0xf4ecdc), furDark = mat(0xd9c9a8);
   const dog = new THREE.Group(); // sitting, facing +x
@@ -417,7 +446,8 @@ export function createMapView(canvas) {
   tail.position.set(-0.36, 0.12, 0);
   dog.add(tail);
   part(new THREE.CapsuleGeometry(0.04, 0.3, 3, 6), fur, tail, -0.17, 0.03, 0).rotation.z = Math.PI / 2 - 0.2;
-  dog.scale.setScalar(6);
+  inked(shack, 0.05);
+  inked(dog, 0.025);
   scene.add(shack, dog);
 
   // Find a stretch of dry sand for them. Runs each time the coast changes.
@@ -473,7 +503,8 @@ export function createMapView(canvas) {
     part(new THREE.SphereGeometry(0.075, 8, 6), suit, hip, -0.82, 0, 0); // booties
     return hip;
   });
-  surfer.scale.setScalar(5.5);
+  inked(rig, 0.03);
+  surfer.scale.setScalar(BIG);
   scene.add(surfer);
   let pose = 0, face = Math.PI / 2;
   // x, y in meters. lift = water height there. heading = radians in the map plane.
@@ -515,9 +546,7 @@ export function createMapView(canvas) {
   let tilt = 52, yaw = 0, zoom = 1, sx = 0, sy = 150, lastSim = null, vw = 1, vh = 1;
   // The camera circles a spot in the lineup. Tilt is how far down it looks (90 is
   // straight down). Yaw swings it around so you look off to the left or right.
-  // Zoomed all the way out, things are drawn bigger than life so you can see them:
-  // the surfer 5.5 times, waves 3.2 times taller. Zooming in shrinks each of those
-  // back toward 1, so by about 5.5x everything on screen is true to scale.
+  // Zooming in shrinks the surfer and the waves back toward life size. See BIG.
   const ex = (k) => Math.max(1, k / zoom);
   function placeCamera() {
     const th = (tilt * Math.PI) / 180, ya = (yaw * Math.PI) / 180;
@@ -525,7 +554,7 @@ export function createMapView(canvas) {
     // far enough back that the whole simulated area fits, whichever way the window is shaped
     let dist = Math.max(LY / 2 / half, (LX / 2 + 4) / (camera.aspect * half));
     dist *= 1 + 0.3 * Math.abs(Math.sin(ya)); // seen on the diagonal the map is wider
-    U.uFog.value.set(dist * 1.15, dist * 3.4); // the fog bank sits close on this coast
+    U.uFog.value.set(dist * 1.3, dist * 4.2); // haze toward the horizon
     // tilted, the near ground looms large, so aim further out to sea to keep the land from filling the frame
     // zoomed in, the camera follows the surfer instead of the middle of the map
     const f = Math.min(1, (zoom - 1) / 1.2);
@@ -562,7 +591,7 @@ export function createMapView(canvas) {
     U.uChop.value = sim.chop;
     const wa = (sim.inp.windDeg * Math.PI) / 180;
     U.uWindDir.value.set(Math.sin(wa), Math.cos(wa));
-    U.uSky.value.setRGB(0.84, 0.87, 0.87).lerp(new THREE.Color().setRGB(0.68, 0.71, 0.72), Math.min(1, sim.chop * 1.2));
+    U.uSky.value.setRGB(0.99, 0.85, 0.58).lerp(new THREE.Color().setRGB(0.78, 0.76, 0.70), Math.min(1, sim.chop * 1.2)); // evening haze
     placeProps(sim);
     renderer.setClearColor(U.uSky.value, 1);
   }
@@ -580,12 +609,8 @@ export function createMapView(canvas) {
     yaw = yawDeg;
     if (zoomBy && zoomBy !== zoom) {
       zoom = zoomBy;
-      U.uVex.value = ex(VEX);
-      U.uVexLand.value = ex(VEX_LAND);
-      surfer.scale.setScalar(ex(5.5));
-      shack.scale.setScalar(ex(4.5));
-      dog.scale.setScalar(ex(6));
-      if (lastSim) placeProps(lastSim);
+      U.uVex.value = ex(BIG);
+      surfer.scale.setScalar(ex(BIG));
     }
     placeCamera();
   }

@@ -962,7 +962,7 @@ import { createMapView } from './mapview.js';
     $('yawVal').textContent = y === 0 ? 'straight out' : Math.abs(y) + '° ' + (y < 0 ? 'left' : 'right');
     $('zoom').value = cam.zoom;
     // zoomed out, the surfer is drawn bigger than life. Say how much.
-    const big = Math.max(1, 5.5 / cam.zoom);
+    const big = Math.max(1, 2.5 / cam.zoom);
     $('zoomVal').textContent = cam.zoom.toFixed(1) + '×, ' + (big <= 1.001 ? 'true to scale' : 'surfer ' + big.toFixed(1) + '× life size');
     mapView.setView(cam.tilt, cam.yaw, cam.zoom);
     if (save)
