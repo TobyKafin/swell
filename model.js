@@ -579,7 +579,7 @@
     }
     return best;
   }
-  function trialRides(sim, x, y, waves, dt, from, stallAt) {
+  function trialRides(sim, x, y, waves, dt, from, stallAt, line) {
     const out = {}, per = sim.inp.period, t0 = from === undefined ? 30 : from, end = t0 + per * 40;
     let tt = t0, n = 0, secs = 0, dist = 0, tube = 0, bad = false;
     for (let w = 1; w <= waves; w++) {
@@ -593,7 +593,7 @@
       const rand = () => (a = (a * 1664525 + 1013904223) >>> 0) / 4294967296;
       const r = createRideWorld(sim, p.n, x, y, tt, rand, p.u);
       for (let t = tt; !r.over && r.t < 120; t += dt) {
-        stepRideWorld(r, dt, autopilot(r, 0.6, stallAt), rand, t);
+        stepRideWorld(r, dt, autopilot(r, line === undefined ? 0.6 : line, stallAt), rand, t);
         if (r.inBarrel) tube += dt;
       }
       if (!Number.isFinite(r.q) || !Number.isFinite(r.wx) || !Number.isFinite(r.wy)) bad = true;
@@ -799,8 +799,9 @@
       r.depth = r.world ? clamp(1 - d / Math.max(r.B, 1), 0, 1) * clamp(1 + d / 0.4, 0.3, 1) : 0.33;
       const pay = 400 * r.sizeF * (0.5 + 1.5 * r.depth) * dt;
       r.score += pay;
-      r.tubePts = (r.tubePts || 0) + pay;
+      r.tubePts = (wasIn || r.t - (r.tubeAt || 0) < 0.7 ? r.tubePts || 0 : 0) + pay; // what this one tube has paid
       r.tubeRun = (r.tubeRun || 0) + dt;
+      r.tubeAt = r.t;
       if (!wasIn && r.t - (r.barrelSaid === undefined ? -9 : r.barrelSaid) > 2.5) {
         r.barrelSaid = r.t; // dipping in and out of one tube is one barrel, said once
         ev.push({ type: 'barrel' });
@@ -811,6 +812,7 @@
         const pts = Math.round(250 * r.sizeF * Math.min(r.tubeRun, 4));
         r.score += pts;
         r.spat = (r.spat || 0) + 1;
+        r.tubePts = 0; // made it: those points are safe
         ev.push({ type: 'spat', pts });
       }
       r.tubeRun = 0;
@@ -827,7 +829,9 @@
     if (reason) {
       if (reason === 'made') r.score += 500 * r.sizeF;
       // eaten in the tube: half of what this tube paid goes back
-      if ((reason === 'foam' || reason === 'lip') && r.world && r.tubeRun > 0 && !r.spat) r.score -= 0.5 * (r.tubePts || 0);
+      // (you are never killed inside the flag itself: the foam gets you just behind it, so this
+      // looks back 0.7 s)
+      if ((reason === 'foam' || reason === 'lip') && r.world && r.tubePts > 0 && r.t - (r.tubeAt || 0) < 0.7) r.score = Math.max(0, r.score - 0.5 * r.tubePts);
       r.score = Math.round(r.score);
       r.over = reason;
       ev.push({ type: 'end', reason });

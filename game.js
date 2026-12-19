@@ -427,7 +427,8 @@ import { createMapView } from './mapview.js';
     const hr = want.lh;
     for (let t = 0.15; t < 0.9; t += 0.15) {
       const w = wet(cx + (r.wx - cx) * t, cy + (r.wy - cy) * t) + 0.35;
-      want.h = Math.max(want.h, Math.min((w - hr * t) / (1 - t), want.h + 6));
+      const aim = hr - 0.9 * cv; // under a lip, clear the line to the board and not just the chest
+      want.h = Math.max(want.h, Math.min((w - aim * t) / (1 - t), want.h + 6));
     }
     const f = rideSnap ? 1 : Math.min(1, dt * 4);
     rideSnap = false;
@@ -472,7 +473,7 @@ import { createMapView } from './mapview.js';
     const floatH = hC + (Math.max(hC, hN - tp, hT + tp, hL - tr, hR + tr) - hC) * (1 - tb) + 0.08 * big;
     mapView.setSurfer(sx, sy, floatH / vex, Math.atan2(hy, hx), false, clock, dt, false,
       { along: [r.ex, r.ey], tube: tubeNow, pitch: pitch * (1 - 0.7 * tb), roll: roll * (1 - 0.7 * tb), bank: -r.sign * clamp(r.turnV || 0, -2.5, 2.5) * 0.1, crouch: r.inBarrel ? 1 : clamp(1.2 - r.q / Math.max(r.c, 1), 0, 0.6), wipe,
-        cover: r.inBarrel ? 1 : clamp(((r.roof || 0) - 1) / 0.9, 0, 1) });
+        cover: Math.max(r.tube || 0, clamp(((r.roof || 0) - 0.2) / 0.5, 0, 1)) }); // the ribbon hangs over them long before it is a roof, and still does for a moment on the way out
     mapView.render(clock);
   }
   function onSpace() {

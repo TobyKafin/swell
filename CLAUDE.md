@@ -42,6 +42,10 @@ For each swell, `solveSwell` solves an eikonal equation for the travel time `T` 
 
 Headless barely advances animation time, so use `t=` to reach mid-ride. Tests cannot judge looks or feel. Screenshots can judge looks. Only a person can judge feel.
 
+## The barrel
+
+The lip is defined once, in `model.js`: `crestBrk` (how close to breaking, smoothed along the crest), `hollowOf` (hollow or crumbly) and `lipTurn` (how far round the lip is thrown, in radians). `lipAt` in `mapview.js` draws from them and `stepRide` rules from them, so "IN THE BARREL" means the drawn lip is over the rider. Change one side only and the flag and the picture drift apart, which has happened twice. You are in it when the lip is most of the way thrown, the wave is hollow and big enough to stand in, and you are in front of the curl; behind the curl is the foam ball, which pays nothing and then eats you. Deeper pays more, coming out the front pays a bonus (`spat`), and being eaten gives half that tube's points back. At water level the ribbon is rooted on the crest so it comes over the rider, and the window in it (`uCutaway`) opens with `riding.cover`. The test's "barrel" lines pin the balance at Point Arena: none for a rider who never slows, a few seconds for one who stalls from a high line.
+
 ## Lefts and rights
 
 `peelSign` and a ride's `sign` are +1 when the wave runs toward +x. Seen from the bluff that is to the right, which makes it a left: surfers name a wave from their own side, facing the beach. So +1 is a left and -1 is a right.
