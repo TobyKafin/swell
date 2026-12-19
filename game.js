@@ -1294,7 +1294,7 @@ import { createMapView } from './mapview.js';
   // fingers on the trackpad look around. It stays where you leave it.
   // The default: up on the bluff, a little back and off to the right, looking at the surfer.
   // The view from up on the south bluff at Hare Creek, looking north across the cove. Picked by eye.
-  const FACTORY = { tilt: 17.3, yaw: 11.1, zoom: 2.3, follow: false, px: -55.5, py: -72.4, ph: 52.2, flip: false };
+  const FACTORY = { tilt: 20.2, yaw: -0.3, zoom: 2.3, follow: false, px: -0.3, py: -170.1, ph: 96.4, flip: false };
   // "Save as default" keeps a view of your own here. Reset goes back to it.
   let CAM0 = Object.assign({}, FACTORY), ownDefault = false;
   try {
