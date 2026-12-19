@@ -80,11 +80,14 @@ float fbm(vec2 p) {
 // behind the beach and the hills on top are scenery, and never touch the sim.
 float landEl(vec2 w, float h, float rock) {
   float el = -h + max(0.0, -w.y) * 0.03;
-  // A sandstone cliff, close to vertical: the whole rise happens in about three meters of ground.
-  float bluff = smoothstep(1.5, 1.68, el + (fbm(w * 0.03 + 11.0) - 0.5) * 0.9);
+  // A craggy rock cliff. It goes up in two goes, with a ledge between, and its line wanders.
+  float n = el + (fbm(w * 0.03 + 11.0) - 0.5) * 0.9 + (fbm(w * 0.15 + 3.0) - 0.5) * 0.3;
+  float bluff = 0.4 * smoothstep(1.45, 1.58, n) + 0.6 * smoothstep(1.64, 1.82, n);
   float hills = (fbm(w * 0.012 + 4.0) - 0.25) * 16.0 + (fbm(w * 0.05) - 0.5) * 3.0;
   float tall = 8.0 + 5.0 * fbm(w * 0.012 + 60.0); // 25 to 40 feet, depending where you stand
-  return el + (1.0 - step(0.2, rock)) * (bluff * tall + max(0.0, hills) * 1.8 * smoothstep(2.0, 5.0, el));
+  // boulders and shelves of rock lying at the foot
+  float rub = smoothstep(0.55, 1.2, el) * max(0.0, fbm(w * 0.22 + 17.0) - 0.47) * 6.0 * (1.0 - bluff);
+  return el + (1.0 - step(0.2, rock)) * (bluff * tall + rub + max(0.0, hills) * 1.8 * smoothstep(2.0, 5.0, el));
 }
 `;
 
@@ -216,19 +219,25 @@ void main() {
   col = mix(col, vec3(0.42, 0.33, 0.22), cut(0.6, fbm(w * vec2(0.45, 2.0))) * cut(0.45, el) * (1.0 - cut(0.7, el)));
   // sea rock: two dark tones, lit and shadowed
   vec3 rockC = mix(vec3(0.24, 0.20, 0.21), vec3(0.47, 0.40, 0.36), cut(0.30, dot(N, uSun) + 0.25 * (fbm(w * 0.35) - 0.5)));
-  // the cliff: sandstone in beds, each bed its own tan, with a seam of ink between them
+  // The cliff: dark wet rock at the bottom, weathered ochre above, in blocky patches.
   float tall = 8.0 + 5.0 * fbm(w * 0.012 + 60.0);
   float up = (el - 1.6) / tall; // 0 at the foot, 1 at the lip
-  float bed = up * 4.0 + 0.6 * (fbm(w * 0.03 + 5.0) - 0.5); // beds dip and wander a little
-  float tone = hash(vec2(floor(bed), 3.0));
-  vec3 stone = mix(vec3(0.66, 0.48, 0.30), vec3(0.87, 0.71, 0.47), tone);
-  stone = mix(stone, vec3(0.50, 0.36, 0.26), cut(0.82, tone)); // now and then a dark iron bed
-  stone *= mix(0.74, 1.0, cut(0.12, dot(N, uSun))); // the shadow side
-  stone = mix(stone, INK, (1.0 - smoothstep(0.0, 1.0, abs(fract(bed) - 0.5) < 0.46 ? 1.0 : (0.5 - abs(fract(bed) - 0.5)) / (fwidth(bed) * 1.2 + 1e-4))) * 0.55);
-  // cracks running down the face
-  stone = mix(stone, INK, cut(0.71, fbm(vec2(dot(w, vec2(0.7, 0.7)) * 0.9, up * 1.5))) * 0.35);
+  float lit = cut(0.16, dot(N, uSun) + 0.3 * (fbm(w * 0.3 + 2.0) - 0.5));
+  vec3 darkR = mix(vec3(0.17, 0.15, 0.16), vec3(0.34, 0.30, 0.28), lit);
+  vec3 ochre = mix(vec3(0.52, 0.36, 0.17), vec3(0.80, 0.60, 0.26), lit);
+  ochre = mix(ochre, vec3(0.90, 0.74, 0.40), lit * cut(0.6, fbm(w * 0.2 + up * 2.0 + 40.0))); // sunlit slabs
+  float line = 0.42 + 0.5 * (fbm(w * 0.06 + 9.0) - 0.5) + 0.22 * (fbm(w * 0.5) - 0.5); // where dark gives way to ochre
+  vec3 stone = mix(darkR, ochre, cut(line, up));
+  stone = mix(stone, darkR, cut(0.66, fbm(w * 0.12 + up * 3.0 + 70.0))); // dark outcrops higher up
+  // gullies and cracks running down the face
+  stone = mix(stone, INK, cut(0.68, fbm(vec2(dot(w, vec2(0.7, 0.7)) * 0.8, up * 1.2))) * 0.5);
+  // green spilling over the lip
+  stone = mix(stone, vec3(0.30, 0.42, 0.20), cut(0.52, fbm(w * 0.07 + 2.0)) * cut(0.62 + 0.3 * (fbm(w * 0.4) - 0.5), up));
   float face = cut(0.13, steep) * cut(1.3, el) * (1.0 - cut(1.04, up));
   col = mix(col, stone, face);
+  // rock lying at the foot of it
+  float rub = smoothstep(0.55, 1.2, -h + max(0.0, -w.y) * 0.03) * max(0.0, fbm(w * 0.22 + 17.0) - 0.47);
+  col = mix(col, darkR, cut(0.012, rub) * (1.0 - face) * (1.0 - cut(0.5, up)));
   // the top: gold prairie, green patches, dark scrub
   vec3 veg = mix(vec3(0.86, 0.72, 0.34), vec3(0.52, 0.62, 0.30), cut(0.5, fbm(w * 0.035 + 1.7)));
   veg = mix(veg, vec3(0.16, 0.30, 0.20), cut(0.56, fbm(w * 0.02 + 30.0)));
