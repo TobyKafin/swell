@@ -684,8 +684,8 @@ import { createMapView } from './mapview.js';
       }
     }
 
-    // the best peak
-    if (spot) {
+    // the best peak. Not shown from the water: you are probably sitting on it.
+    if (spot && !surfView) {
       const p = PJ(spot.x, spot.y), px = p[0], py = p[1];
       ctx.strokeStyle = 'rgba(255,220,110,0.95)';
       ctx.lineWidth = 2;
@@ -754,7 +754,17 @@ import { createMapView } from './mapview.js';
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(gx + gw * Math.min(1, p.u) - 2, gy + 30, 4, 16);
       }
-      if (p.ok) hudText('POP UP', gx + gw / 2, gy + 84, 24, '#8ff0b2', 'center', true);
+      // And in words, in the middle of the screen, because nobody watches gauges with a wave coming.
+      const coming = alive && ((p.u >= 0 && p.u < p.hi) || (next.steep >= 0.72 && next.steep <= 1.06 && next.eta < 3.5));
+      if (p.ok) {
+        ctx.globalAlpha = 0.75 + 0.25 * Math.sin(clock * 18);
+        hudText('POP UP!', W / 2, H * 0.3, 44, '#8ff0b2', 'center', true);
+        ctx.globalAlpha = 1;
+        hudText('Space', W / 2, H * 0.3 + 24, 15, '#ffffff', 'center', true);
+      } else if (coming && me.v < p.need) {
+        hudText('PADDLE', W / 2, H * 0.3, 34, '#ffd76a', 'center', true);
+        hudText('hold W', W / 2, H * 0.3 + 22, 14, '#ffffff', 'center', true);
+      } else if (coming) hudText('wait for it...', W / 2, H * 0.3, 20, '#ffffff', 'center', true);
     }
 
     drawCompass();
@@ -1167,7 +1177,7 @@ import { createMapView } from './mapview.js';
     showCam(true);
   }
   // ---- Surfer view: down in the water, just behind your own shoulder, facing the beach ----
-  let surfView = false, surfYaw = 180, surfLook = 0, surfH = 3;
+  let surfView = false, surfYaw = 180, surfLook = 0, surfH = 3, surfTilt = 5, surfSnap = false;
   function setSurfView(on) {
     on = on && mode === 'lineup';
     if (on && camMode) setCamMode(false);
@@ -1177,7 +1187,7 @@ import { createMapView } from './mapview.js';
     if (on) {
       surfYaw = (Math.atan2(S.sample(sim.sw1.dx, me.x, me.y), S.sample(sim.sw1.dy, me.x, me.y)) * 180) / Math.PI;
       surfLook = 0;
-      surfH = 3;
+      surfSnap = true; // start where the camera belongs, do not drift there
     } else showCam();
     shownMode = ''; // redraw the key hints
   }
@@ -1188,10 +1198,21 @@ import { createMapView } from './mapview.js';
     surfLook += ((keys.q ? 1 : 0) - surfLook) * Math.min(1, dt * 7); // hold Q: look back at what is coming
     const yaw = surfYaw + 180 * surfLook, ya = (yaw * Math.PI) / 180;
     const cx = me.x - Math.sin(ya) * 8.5, cy = me.y - Math.cos(ya) * 8.5;
-    // ride over whatever water is under the camera or the surfer, whichever is higher
-    const top = Math.max(waterLift(me.x, me.y), S.sample(sim.h, cx, cy) > 0 ? waterLift(cx, cy) : 0) * mapView.vex();
-    surfH += (top + 2.6 - surfH) * Math.min(1, dt * 6);
-    mapView.setView(5, yaw, 0, { x: cx, y: cy, h: surfH });
+    // Stay above the highest water anywhere between the camera and the surfer. A crest standing
+    // between the two would otherwise hide the surfer just when it matters.
+    let top = 0;
+    for (let k = 0; k <= 8; k++) {
+      const px = cx + ((me.x - cx) * k) / 8, py = cy + ((me.y - cy) * k) / 8;
+      if (S.sample(sim.h, px, py) > 0) top = Math.max(top, waterLift(px, py));
+    }
+    top *= mapView.vex();
+    surfH += (top + 3.4 - surfH) * (surfSnap ? 1 : Math.min(1, dt * 6));
+    // Aim at the surfer, not the horizon. When a wave lifts the camera first and the surfer is
+    // still down in the trough ahead of it, a level camera looks clean over their head.
+    const down = (Math.atan2(surfH - (waterLift(me.x, me.y) * mapView.vex() + 0.5), 8.5) * 180) / Math.PI;
+    surfTilt += (clamp(down - 9, -4, 45) - surfTilt) * (surfSnap ? 1 : Math.min(1, dt * 8));
+    surfSnap = false; // the surfer sits a little below the middle
+    mapView.setView(surfTilt, yaw, 0, { x: cx, y: cy, h: surfH });
   }
   function setCamMode(on) {
     if (on && surfView) setSurfView(false);

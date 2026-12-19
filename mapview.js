@@ -957,6 +957,12 @@ export function createMapView(canvas) {
     const sn = Math.sin(ya), cs = Math.cos(ya);
     if (free) {
       // The fly camera: a position, and a direction to look in. th is how far down it looks.
+      // Down near the water it must be able to see the water at its feet.
+      const near = free.h < 30 ? 0.6 : 5;
+      if (camera.near !== near) {
+        camera.near = near;
+        camera.updateProjectionMatrix();
+      }
       camera.position.set(free.x, free.h, -free.y);
       camera.up.set(Math.sin(th) * sn, Math.cos(th) + 1e-4, -Math.sin(th) * cs);
       camera.lookAt(free.x + sn * Math.cos(th), free.h - Math.sin(th), -free.y - cs * Math.cos(th));
@@ -964,6 +970,10 @@ export function createMapView(canvas) {
       const reach = free.h / Math.max(0.15, Math.sin(th));
       setZoom(Math.min(10, Math.max(1, dist / reach)));
     } else {
+      if (camera.near !== 5) {
+        camera.near = 5;
+        camera.updateProjectionMatrix();
+      }
       dist /= zoom;
       camera.position.set(tx - sn * dist * Math.cos(th), dist * Math.sin(th), -ty + cs * dist * Math.cos(th));
       camera.up.set(Math.sin(th) * sn, Math.cos(th) + 1e-4, -Math.sin(th) * cs);
