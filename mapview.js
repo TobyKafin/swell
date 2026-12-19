@@ -12,7 +12,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 // life size, or you would not see either. Same factor for both, so a wave is the
 // right size next to the surfer. Everything else (land, rocks, trees, shack, dog)
 // is life size at every zoom.
-export const BIG = 2.5;
+export const BIG = 2.1;
 const REACH = 4;
 // Waves are drawn this much taller than life at every zoom. At true height a six foot
 // swell seen from a bluff is a ripple, and nobody paints a ripple on a surf shop sign.
@@ -783,7 +783,8 @@ export function createMapView(canvas) {
   function placeProps(sim) {
     lastSim = sim;
     let best = null;
-    for (const x of [-110, 110, -150, 150, -60, 60, 0, -175, 175]) {
+    // the middle of the beach if there is one there, working outward if not
+    for (const x of [-18, 18, -45, 45, -75, 75, -110, 110, -150, 150, -180, 180]) {
       let yw = null, ys = null;
       for (let y = LY - 5; y > 6; y -= 2.5) {
         const h = S.sample(sim.h, x, y), rock = S.sample(sim.rock, x, y) > 0.1;
@@ -795,6 +796,7 @@ export function createMapView(canvas) {
         }
       }
       if (ys !== null && (!best || yw - ys > best.yw - best.ys)) best = { x, yw, ys };
+      if (best && best.yw - best.ys >= 10) break; // enough sand to stand a shack on
     }
     shack.visible = dog.visible = !!best;
     if (!best) return;
