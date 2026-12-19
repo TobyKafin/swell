@@ -279,7 +279,7 @@
     const cosTop = Math.sqrt(1 - sinTop * sinTop);
     const Htop = H0 * Math.sqrt(c0 / 2 / cgTop) * Math.sqrt(Math.sqrt(1 - sin0 * sin0) / cosTop);
     let Gr = new Float32Array(NX), Gn = new Float32Array(NX);
-    const tr = new Float32Array(NX);
+    const tr = new Float32Array(NX), cv = new Float32Array(NX);
     for (let i = 0; i < NX; i++) {
       const k = top + i;
       Gr[i] = Htop * Htop * cg[k] * Math.max(0.3, -dy[k]);
@@ -295,27 +295,7 @@
         let g = Gr[i] * (1 - Math.abs(tr[i]));
         if (tl > 0) g += Gr[Math.max(0, i - 1)] * tl;
         if (trr < 0) g += Gr[Math.min(NX - 1, i + 1)] * -trr;
-        const hh = h[k];
-        if (hh <= 0.05) {
-          Gn[i] = 0;
-          Hs[k] = HsShow[k] = 0;
-          if (M) M[k] = 0;
-          continue;
-        }
-        Gn[i] = g;
-        const H = Math.sqrt(g / (cg[k] * Math.max(0.3, -dy[k])));
-        Hs[k] = H;
-        HsShow[k] = Math.min(H, GAM * hh * 1.25);
-        if (M) {
-          const m0 = H > 1e-3 ? Math.min(9, (GAM * hh) / H) : 9;
-          const t = tr[i], iu = clamp(i - (t > 0 ? 1 : -1), 0, NX - 1);
-          const mup = M[src + i] * (1 - Math.abs(t)) + M[src + iu] * Math.abs(t);
-          // Once broken, a wave stays white until the water gets deeper again. Then it reforms:
-          // over a bar and into the trough behind it, the whitewater backs off within a few
-          // boat lengths and the wave rolls on green to break again on the beach. Without that,
-          // a wave that touched a bar drags a thin white streak all the way to the sand.
-          M[k] = m0 < mup ? m0 : Math.min(m0, mup + (DX / 18) * clamp((m0 / Math.max(mup, 0.05) - 1.15) / 0.6, 0, 1));
-        }
+        Gn[i] = h[k] <= 0.05 ? 0 : g;
       }
       // A little sideways leakage. Real waves do this (diffraction), and it keeps
       // the rays from piling up into razor-thin streaks.
@@ -332,13 +312,41 @@
       // one-direction-per-cell scheme funnels all of both into a line one cell wide: a wave three
       // times too tall on a streak that breaks all the way to the beach. Real crossing waves pass
       // through each other. So where the directions converge hard, spread the energy out again.
+      // It is moved, never made or lost: whatever one cell gives up, its neighbour gets.
+      for (let i = 0; i < NX; i++) cv[i] = i > 0 && i < NX - 1 ? clamp((tr[i - 1] - tr[i + 1]) * 1.6 - 0.15, 0, 1) : 0;
       for (let pass = 0; pass < 3; pass++) {
         for (let i = 0; i < NX; i++) Gn[i] = Gr[i];
-        for (let i = 1; i < NX - 1; i++) {
+        for (let i = 0; i < NX - 1; i++) {
           const k = j * NX + i;
-          if (h[k] <= 0.05 || h[k - 1] <= 0.05 || h[k + 1] <= 0.05) continue;
-          const conv = clamp((tr[i - 1] - tr[i + 1]) * 1.6 - 0.15, 0, 1);
-          if (conv > 0) Gr[i] = Gn[i] + 0.45 * conv * (Gn[i - 1] - 2 * Gn[i] + Gn[i + 1]);
+          if (h[k] <= 0.05 || h[k + 1] <= 0.05) continue;
+          const c = Math.max(cv[i], cv[i + 1]);
+          if (c <= 0) continue;
+          const F = 0.45 * c * (Gn[i + 1] - Gn[i]);
+          Gr[i] += F;
+          Gr[i + 1] -= F;
+        }
+      }
+      // Heights and the break multiplier are read off the row after the spreading, so the
+      // one-cell spike never gets written down.
+      for (let i = 0; i < NX; i++) {
+        const k = j * NX + i, hh = h[k];
+        if (hh <= 0.05) {
+          Hs[k] = HsShow[k] = 0;
+          if (M) M[k] = 0;
+          continue;
+        }
+        const H = Math.sqrt(Math.max(0, Gr[i]) / (cg[k] * Math.max(0.3, -dy[k])));
+        Hs[k] = H;
+        HsShow[k] = Math.min(H, GAM * hh * 1.25);
+        if (M) {
+          const m0 = H > 1e-3 ? Math.min(9, (GAM * hh) / H) : 9;
+          const t = tr[i], iu = clamp(i - (t > 0 ? 1 : -1), 0, NX - 1);
+          const mup = M[src + i] * (1 - Math.abs(t)) + M[src + iu] * Math.abs(t);
+          // Once broken, a wave stays white until the water gets deeper again. Then it reforms:
+          // over a bar and into the trough behind it, the whitewater backs off within a few
+          // boat lengths and the wave rolls on green to break again on the beach. Without that,
+          // a wave that touched a bar drags a thin white streak all the way to the sand.
+          M[k] = m0 < mup ? m0 : Math.min(m0, mup + (DX / 18) * clamp((m0 / Math.max(mup, 0.05) - 1.15) / 0.6, 0, 1));
         }
       }
     }
