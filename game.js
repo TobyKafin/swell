@@ -359,7 +359,10 @@ import { createMapView } from './mapview.js';
   const rcam = { x: 0, y: 0, h: 3, lx: 0, ly: 0, lh: 1 }, rdraw = { x: 0, y: 0, t0: null };
   function rideCam(dt) {
     const r = ride, k = r.Hb, vex = mapView.vex();
-    const a = 4.5 + 2.2 * k, b = 6 + 3 * k;
+    // Under the lip the camera swings round onto the line of the wave and drops, to look back
+    // down the tube at you. From out by the beach all it would see is the outside of the lip.
+    const cv = r.cover || 0;
+    const a = (4.5 + 2.2 * k) * (1 + 0.5 * cv), b = (6 + 3 * k) * (1 - 0.72 * cv);
     // Out in front and toward the beach. If that spot is dry land, come in closer until it is
     // not: the camera has no idea how tall the bluff is and would end up inside it.
     let cx = r.wx, cy = r.wy;
@@ -369,7 +372,7 @@ import { createMapView } from './mapview.js';
       if (S.sample(sim.h, cx, cy) > 0.3) break;
     }
     const wet = (x, y) => (S.sample(sim.h, x, y) > 0 ? waterLift(x, y) * vex : 0);
-    const want = { x: cx, y: cy, h: wet(cx, cy) + 1.6 + 0.8 * k, lx: r.wx - r.ex * (1 + 0.9 * k), ly: r.wy - r.ey * (1 + 0.9 * k), lh: wet(r.wx, r.wy) + 0.9 };
+    const want = { x: cx, y: cy, h: wet(cx, cy) + (1.6 + 0.8 * k) * (1 - 0.45 * cv), lx: r.wx - r.ex * (1 + 0.9 * k), ly: r.wy - r.ey * (1 + 0.9 * k), lh: wet(r.wx, r.wy) + 0.9 };
     const f = rideSnap ? 1 : Math.min(1, dt * 4);
     rideSnap = false;
     for (const q in want) rcam[q] += (want[q] - rcam[q]) * f;
@@ -909,7 +912,7 @@ import { createMapView } from './mapview.js';
       const Yf = S.faceLen(r, r.s);
       const want = (0.55 + 0.3 * Math.sin(r.t * 1.6) - r.y / Yf) * Yf * 2.5;
       const vy = r.c + r.q * Math.sin(r.th);
-      inp = { up: vy < want - 0.2, down: vy > want + 0.2, stall: r.world && r.curl > 14 };
+      inp = { up: vy < want - 0.2, down: vy > want + 0.2, stall: r.world && r.curl > (params.get('tube') ? 2.5 : 14) }; // &tube: debug, sit in the pocket
     }
     const ev = r.world ? S.stepRideWorld(r, dt, inp, Math.random, at) : S.stepRide(r, dt, inp, Math.random);
     for (const e of ev) {

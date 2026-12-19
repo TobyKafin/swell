@@ -562,8 +562,8 @@ export function createMapView(canvas) {
     const hol = Math.max(0, Math.min(1, (xi - 0.3) / 0.9 + 0.25 * sim.offshore * Math.min(1, sim.inp.windKt / 12)));
     const life = (1 - sstep(1.1, 1.35, brk)) * sstep(0.5, 1.2, h);
     out.x = x; out.y = y; out.dx = dx; out.dy = dy; out.top = top; out.hol = hol;
-    out.R = top * (0.2 + 0.3 * hol) * life;          // a crumbler gets a small curl, a hollow wave a big one
-    out.end = sstep(0.86, 1.0, brk) * (1.5 + 2.5 * hol); // only close to the curl, or it roofs over the face people ride on // how far round, in radians: a hollow one goes right over
+    out.R = top * (0.2 + 0.42 * hol) * life;         // a crumbler gets a small curl, a hollow wave one big enough to stand in
+    out.end = sstep(0.78, 0.93, brk) * (1.5 + 2.5 * hol); // only close to the curl, or it roofs over the face people ride on // how far round, in radians: a hollow one goes right over
     out.foam = sstep(1.0, 1.18, brk);
     return out;
   }
@@ -572,7 +572,7 @@ export function createMapView(canvas) {
     for (let j = 0; j <= LIP_J; j++) {
       const th = -0.4 + ((e.end + 0.4) * j) / LIP_J;
       const r = e.R * (1 - 0.1 * Math.max(0, th)); // tightening as it goes round
-      const sn = Math.sin(th), cs = Math.cos(th), fwd = e.R * 0.45 + r * sn;
+      const sn = Math.sin(th), cs = Math.cos(th), fwd = e.R * (0.45 + 0.6 * e.hol) + r * sn; // a hollow lip is thrown well out over the face, and over whoever is on it
       const v = s * LIP_V + j * 2 + side;
       lipPos[v * 3] = e.x + e.dx * fwd; lipPos[v * 3 + 1] = e.top - e.R + r * cs; lipPos[v * 3 + 2] = -(e.y + e.dy * fwd);
       lipRad[v * 3] = e.dx * sn; lipRad[v * 3 + 1] = cs; lipRad[v * 3 + 2] = -e.dy * sn;

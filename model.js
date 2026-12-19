@@ -728,6 +728,7 @@
     r.u = u;
     r.wx = cx + r.dirx * (1 - u) * r.faceW;
     r.wy = cy + r.diry * (1 - u) * r.faceW;
+    r.cover = 0;
     r.x0 = x; // where you stood up, so the picture can glide from there
     r.y0 = y;
     return r;
@@ -777,7 +778,10 @@
     const fw = 1.1 + (0.38 - 1.1) * sstep(0.45, 1.0, brk);
     const fwNow = Math.min(25, ((fw + 0.1) / 6.2832) * cT * (6.2832 / sim.sw1.w)); // the cap is for the map's edge, where the field goes strange
     r.faceW += (fwNow - r.faceW) * Math.min(1, dt * 3);
-    const off = (1 - r.u) * r.faceW;
+    // Under the lip the top of the face is not yours: that is where the lip leaves from. So
+    // there the rider is drawn lower on the wall, tucked in under it, and the lip comes over them.
+    r.cover += (sstep(0.76, 0.9, brk) * (r.B > 0 ? 1 : 0.4) - r.cover) * Math.min(1, dt * 4);
+    const off = (1 - r.u * (1 - 0.42 * r.cover)) * r.faceW;
     r.wx = r.cx + dx * off;
     r.wy = r.cy + dy * off;
     Object.assign(r, { dirx: dx, diry: dy, ex, ey, steep: brk });
