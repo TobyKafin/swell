@@ -87,32 +87,30 @@
       [[88, 150, 9, 6, 20, 2.5], [72, 128, 7, 5, -10, 2], [104, 196, 8, 5, 40, 3], [-150, 112, 8, 6, 10, 2.5], [-165, 172, 9, 6, -20, 3], [-30, 118, 3, 2, 0, 0.6]]
         .map(([x, y, r, w, ang, hgt]) => ({ type: 'rocks', x, y, r, w, ang, hgt }))),
   };
-  // Big River Beach, Mendocino, traced off a satellite picture at about 40% scale and turned so
-  // that the beach faces up the grid, which is south-southwest: the way the bay opens. Seen from
-  // behind the beach, the south cliff runs straight out to sea up the left side, and the north
-  // shore curves away to the right toward the Mendocino Headlands, which are off the map and
-  // keep the northwest wind and much of a west swell out. The sand is a wedge: the surf along
-  // its front, a bluff closing in from the right, and Big River down its left side at the foot
-  // of the south cliff, with a strip of sand running on inland along the river's north bank. The Highway 1 bridge crosses the river behind it, on the diagonal. Sand
-  // bottom. The wave is a soft peak on the bar off the river mouth, best small and clean. The
-  // river's current runs out through the lineup: slack near the top of the tide, strong as it
-  // drops, and the harder it runs the steeper it stands the waves up. The bar was found by search.
+  // Big River Beach, Mendocino, traced off a satellite picture at about 45% scale (0.65 game
+  // meters to the picture's 1.45), square to the compass like Hare Creek: west is up the grid
+  // and +x is north. From picture pixels: x = 0.65 * (625 - py), y = 108 + 0.65 * (1100 - px).
+  //   The beach faces southwest, so its waterline slants: from the river mouth at its south end
+  // it runs north and seaward. At its north end the bluff turns and runs due west, out to sea,
+  // then turns back north (it must not reach the top edge of the map: the edge row is carried
+  // on for ever and would draw a wall out to sea). South of the mouth there is no beach: a rock
+  // cliff runs south round a small second cove, steps west, and runs south again. Big River comes in from the east, under the Highway 1 bridge, and runs west to the
+  // sea along the foot of the south bluff. The sand is a wedge between the river, the waterline
+  // and a bluff on its north-west side that closes to a point up by the bridge.
+  //   Sand bottom. The wave is a soft peak on the bar off the river mouth. The swell comes in
+  // from the southwest, the way the bay opens. The river's current runs out through the lineup:
+  // slack near the top of the tide, strong as it drops. The bar was found by search.
   SPOTS.bigriver = {
-    // (The south cliff runs due south from the river mouth, which on this turned grid is up and
-    // to the left at about 35 degrees. It goes in coves and points, rock straight out of deep
-    // water with no beach at its foot. It must leave the map by the left edge and not the top:
-    // past the edges the land is the edge row carried on, and a cliff that reaches the top edge
-    // is drawn running straight out to sea for ever.)
-    shore: [[-200, 298], [-188, 292], [-180, 272], [-163, 262], [-155, 240], [-137, 230], [-129, 206], [-111, 197], [-103, 174], [-88, 165], [-81, 146], [-75, 120], [-62, 106], [-40, 106], [-10, 109], [30, 111], [62, 111], [90, 120], [112, 126], [124, 140], [146, 146], [158, 162], [180, 168], [200, 186]]
-      .map(([x, y]) => ({ x, y, slope: x < -74 ? 8 : x > 100 ? 5 : 2.8, cliff: x < -74 })), // no beach on the south side: the swell breaks on the rock
+    shore: [[-200, 224], [-172, 217], [-144, 222], [-116, 215], [-102, 198], [-95, 164], [-80, 140], [-60, 129], [-40, 133], [-20, 139], [-6, 134], [4, 118], [14, 100], [22, 96], [32, 100], [37, 116], [44, 148], [62, 174], [82, 200], [100, 224], [110, 236], [115, 262], [121, 288], [134, 298], [152, 292], [174, 280], [200, 274]]
+      .map(([x, y]) => ({ x, y, slope: x < 14 ? 7 : x > 110 ? 6 : 2.8, cliff: x < 14 || x > 110 })), // rock straight out of the water on both sides: the only sand is the beach
     slope: 2.8, barH: 0.4, barD: 60, barGap: 170,
-    flat: { poly: [[72, 114], [42, 62], [8, 18], [-36, 8], [-90, 2], [-205, -6], [-205, 44], [-150, 50], [-120, 64], [-92, 84], [-76, 104], [-60, 114]] }, // the wedge of sand, and the strip of it that runs back up the river's north bank: you can walk from the surf a long way inland on sand
-    river: { pts: [[-215, 36, 17, 2.6], [-150, 42, 16, 2.4], [-112, 60, 15, 2.1], [-78, 82, 13, 1.8], [-58, 104, 12, 1.6], [-50, 126, 13, 1.6], [-46, 150, 15, 1.6]], flow: 0.9 },
-    bridge: { x0: -154, y0: 68, x1: -66, y1: -52, h: 17 },
-    view: { px: -10, py: -215, ph: 175, tilt: 31, yaw: -6, follow: false }, // where the camera stands for this coast: back and to the right, so the bridge, the river and the surf are all in it
-    home: { x: -30, y: 222, r: 45 },
-    features: [{ type: 'bar', x: 0, y: 195, r: 65, w: 45, ang: 15, depth: 1.7 }].concat( // the river's bar, fanned out off the mouth
-      [[-78, 186, 6, 5, 20, 3], [-96, 226, 7, 5, -10, 3.5], [-118, 252, 6, 4, 30, 3], [-146, 262, 8, 6, 30, 4.5], [-120, 276, 6, 4, 60, 3.5], [-176, 296, 7, 5, 10, 4], [-70, 152, 5, 4, 0, 2], [-88, 196, 4, 3, 40, 1.8], [-122, 236, 4, 3, 0, 2], [116, 148, 6, 4, 10, 2.5], [150, 172, 7, 5, 30, 3], [184, 196, 8, 6, -20, 4]]
+    flat: { poly: [[114, 242], [84, 204], [44, 150], [35, 114], [14, 100], [6, 62], [10, -12], [182, -12], [182, 60], [176, 94], [146, 170]] }, // the wedge of sand, river and all
+    river: { pts: [[78, -30, 17, 2.5], [54, 4, 16, 2.3], [38, 42, 16, 2.0], [29, 80, 14, 1.8], [25, 106, 13, 1.6], [16, 136, 15, 1.6]], flow: 0.9 },
+    bridge: { x0: 6, y0: 12, x1: 186, y1: 6, h: 17 },
+    view: { px: 50, py: -200, ph: 185, tilt: 33, yaw: 0, follow: false },
+    home: { x: 10, y: 190, r: 50 },
+    features: [{ type: 'bar', x: 10, y: 178, r: 55, w: 38, ang: 20, depth: 1.5 }].concat( // the river's bar, fanned out off the mouth
+      [[-14, 154, 6, 5, 20, 3], [-56, 146, 5, 4, -10, 2.5], [-100, 214, 7, 5, 30, 4], [-112, 236, 8, 6, 30, 4.5], [-150, 240, 6, 4, 60, 3.5], [-186, 238, 7, 5, 10, 4], [-84, 158, 4, 3, 0, 2], [128, 300, 6, 4, 10, 3], [150, 310, 7, 5, 30, 3.5]]
         .map(([x, y, r, w, ang, hgt]) => ({ type: 'rocks', x, y, r, w, ang, hgt }))),
   };
   const CALM = { swell2Ft: 0, period2: 8, dir2Deg: -25, group: 0.7 };
@@ -124,7 +122,7 @@
     victory: Object.assign({}, SPOTS.beach, CALM, { swellFt: 9, period: 9, dirDeg: 0, windKt: 28, windDeg: 180, tide: 0, swell2Ft: 4, period2: 7, dir2Deg: 30 }),
     big: Object.assign({}, SPOTS.point, CALM, { swellFt: 10, period: 18, dirDeg: 20, windKt: 6, windDeg: 0, tide: -0.2 }),
     arena: Object.assign({}, SPOTS.arena, CALM, { swellFt: 5, period: 15, dirDeg: -18, windKt: 5, windDeg: 0, tide: 0, fog: 0.3 }),
-    bigriver: Object.assign({}, SPOTS.bigriver, CALM, { swellFt: 3, period: 12, dirDeg: -24, windKt: 6, windDeg: 0, tide: 0.5, fog: 0.5 }),
+    bigriver: Object.assign({}, SPOTS.bigriver, CALM, { swellFt: 3, period: 12, dirDeg: 26, windKt: 6, windDeg: 0, tide: 0.5, fog: 0.5 }),
     cove: Object.assign({}, SPOTS.cove, CALM, { swellFt: 4, period: 12, dirDeg: -12, windKt: 5, windDeg: 0, tide: 0.2 }),
   };
 
