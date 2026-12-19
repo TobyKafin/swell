@@ -68,7 +68,7 @@
   SPOTS.mendo = {
     shore: [[-200, 165], [-165, 160], [-140, 160], [-117, 84], [-95, 62], [-68, 36], [-36, 32], [-14, 20], [4, 34], [30, 40], [68, 46], [101, 112], [114, 166], [132, 190], [170, 200], [200, 203]].map(([x, y]) => ({ x, y, slope: 4 })),
     slope: 4, barH: 0, barD: 70, barGap: 150,
-    features: [{ type: 'bar', x: 20, y: 120, r: 30, w: 18, ang: 0, depth: 1.5 }].concat(
+    features: [{ type: 'bar', x: -20, y: 160, r: 45, w: 22, ang: 25, depth: 1.2 }].concat( // long and slanted, so the wave peels along it for a while
       [[162, 247, 9, 6, 10, 5], [135, 243, 7, 5, -20, 4], [108, 212, 8, 5, 30, 4.5], [81, 238, 6, 5, 0, 3], [84, 150, 6, 4, 20, 3], [-58, 121, 7, 5, 0, 3], [-72, 162, 8, 6, 40, 4], [-99, 140, 7, 5, -30, 3.5], [-112, 103, 6, 5, 10, 3], [-130, 198, 10, 7, 20, 5], [-155, 190, 8, 6, -10, 4]]
         .map(([x, y, r, w, ang, hgt]) => ({ type: 'rocks', x, y, r, w, ang, hgt }))),
   };
@@ -664,8 +664,112 @@
     return ev;
   }
 
+  // ---- Riding the real wave ------------------------------------------------------------
+  // The ride above happens on an idealised wave described by a handful of numbers. This wraps
+  // it so those numbers are read, every step, off the simulated cove under the board: which
+  // wave of the set you are on, where its crest is now, how big and how hollow it is right
+  // here, and how far along the crest the whitewater has got. So the wave closes out where
+  // the sim says it does, rocks are where the rocks are, and the beach is where it ends.
+  const brkAt = (sim, n, x, y) => waveAt(sim, x, y, n) / Math.max(sample(sim.M, x, y), 0.02);
+  const inMap = (x, y) => x > GRID.X0 + 5 && x < GRID.X0 + GRID.LX - 5 && y > 4 && y < GRID.LY - 6;
+  // Slide (x, y) along the direction of travel until it sits on the crest of wave n at time t.
+  // Crests are contours of travel time. Returns [x, y, speed of the crest there].
+  function crestSnap(sim, n, t, x, y) {
+    const T = sim.sw1.T, target = t - (6.2832 * n) / sim.sw1.w, D = 2.5;
+    let g2 = 1;
+    for (let k = 0; k < 3; k++) {
+      const gx = (sample(T, x + D, y) - sample(T, x - D, y)) / (2 * D), gy = (sample(T, x, y + D) - sample(T, x, y - D)) / (2 * D);
+      g2 = gx * gx + gy * gy;
+      if (!(g2 > 1e-8)) break;
+      const e = (target - sample(T, x, y)) / g2;
+      x += clamp(e * gx, -6, 6);
+      y += clamp(e * gy, -6, 6);
+    }
+    return [x, y, 1 / Math.sqrt(Math.max(g2, 1e-4))];
+  }
+  const sstep = (a, b, v) => { const q = clamp((v - a) / (b - a), 0, 1); return q * q * (3 - 2 * q); };
+  // n: which wave. (x, y): where you stood up. t: the sim clock. u0: how far up the face (0 foot, 1 crest).
+  function createRideWorld(sim, n, x, y, t, rand, u0) {
+    let [cx, cy] = crestSnap(sim, n, t, x, y);
+    let dx = sample(sim.sw1.dx, cx, cy), dy = sample(sim.sw1.dy, cx, cy);
+    const dn = Math.hypot(dx, dy) || 1;
+    // go the way the wave is peeling: toward the side that has not broken yet
+    const sign = brkAt(sim, n, cx - (dy / dn) * 6, cy + (dx / dn) * 6) <= brkAt(sim, n, cx + (dy / dn) * 6, cy - (dx / dn) * 6) ? 1 : -1;
+    // if it is already crumbling right where you stood up, angle the takeoff out onto the shoulder
+    for (let k = 0; k < 8 && brkAt(sim, n, cx, cy) > 0.95; k++) {
+      cx += (-dy / dn) * sign * 2;
+      cy += (dx / dn) * sign * 2;
+      [cx, cy] = crestSnap(sim, n, t, cx, cy);
+    }
+    const cond = rideCondAt(sim, cx, cy, waveAt(sim, cx, cy, n), false);
+    const r = createRide(cond, 1, 5, rand);
+    Object.assign(r, { sim, n, cx, cy, sign, len: Infinity, Vp: 0, world: true, fade: 0, wx: x, wy: y, dirx: dx / dn, diry: dy / dn, ex: (-dy / dn) * sign, ey: (dx / dn) * sign, steep: cond.steep, faceW: 8 });
+    if (u0 !== undefined) r.y = clamp(u0, 0.3, 0.85) * faceLen(r, r.s);
+    return r;
+  }
+  function stepRideWorld(r, dt, inp, rand, t) {
+    if (r.over) return [];
+    const sim = r.sim, finish = (reason, ev) => {
+      if (reason === 'made' || reason === 'beach') r.score += 500 * r.sizeF;
+      r.score = Math.round(r.score);
+      r.over = reason;
+      ev.push({ type: 'end', reason });
+      return ev;
+    };
+    const [cx, cy, cT] = crestSnap(sim, r.n, t, r.cx, r.cy);
+    if (!inMap(cx, cy)) return finish('made', []); // rode it clean off the edge of the map
+    if (sample(sim.h, cx, cy) < 0.4) return finish('beach', []);
+    const cond = rideCondAt(sim, cx, cy, waveAt(sim, cx, cy, r.n), false);
+    let dx = sample(sim.sw1.dx, cx, cy), dy = sample(sim.sw1.dy, cx, cy);
+    const dn = Math.hypot(dx, dy) || 1;
+    dx /= dn;
+    dy /= dn;
+    const ex = -dy * r.sign, ey = dx * r.sign;
+    // How far ahead of the curl are you? The wave is broken where brk > 1, so along the crest
+    // the distance to that line is how far brk is short of 1 over how fast it changes.
+    const brk = cond.steep, gb = (brkAt(sim, r.n, cx + ex * 5, cy + ey * 5) - brkAt(sim, r.n, cx - ex * 5, cy - ey * 5)) / 10;
+    const d = clamp((1 - brk) / Math.max(Math.abs(gb), 0.012), -12, 60);
+    // the wave's vital statistics, eased toward what it is here
+    const k = Math.min(1, dt * 4), Hb = Math.max(0.2, cond.Hb), barrel = clamp((cond.hollow - 0.35) / 0.65, 0, 1);
+    r.Hb += (Hb - r.Hb) * k;
+    r.hollow += (cond.hollow - r.hollow) * k;
+    r.c = Math.sqrt((G * r.Hb) / 0.78);
+    r.k = 0.0675 / r.Hb;
+    r.Ymax = 2 * r.Hb;
+    r.Lsh = 6 * r.Hb + 4;
+    r.Sbase = (0.6 + 0.4 * r.hollow) * (1 - 0.25 * r.chop);
+    r.B = barrel > 0 ? r.Hb * 3.5 * barrel + 1 : 0;
+    r.sizeF = 0.6 + r.Hb * 0.5;
+    r.sC = r.s - d;
+    const ev = stepRide(r, dt, inp, rand);
+    // along the crest by however far the board went, and ahead of the crest by however much face is left
+    r.cx = cx + ex * r.vs * dt;
+    r.cy = cy + ey * r.vs * dt;
+    const fw = 1.1 + (0.38 - 1.1) * sstep(0.45, 1.0, brk);
+    r.faceW = ((fw + 0.1) / 6.2832) * cT * (6.2832 / sim.sw1.w);
+    const off = (1 - r.u) * r.faceW;
+    r.wx = r.cx + dx * off;
+    r.wy = r.cy + dy * off;
+    Object.assign(r, { dirx: dx, diry: dy, ex, ey, steep: brk, curl: d });
+    if (r.over) {
+      // caught by the foam with the wave also breaking well ahead of you: that was a closeout
+      if (r.over === 'foam' && brkAt(sim, r.n, cx + ex * 18, cy + ey * 18) > 1.02) {
+        r.over = 'closeout';
+        ev[ev.length - 1].reason = 'closeout';
+      }
+      return ev;
+    }
+    if (inMap(r.wx, r.wy)) {
+      if (sample(sim.rock, r.wx, r.wy) > 0.3) return finish('rocks', ev);
+      if (sample(sim.h, r.wx, r.wy) < 0.35) return finish('beach', ev);
+    }
+    r.fade = brk < 0.55 ? r.fade + dt : 0; // rolled into deep water and went fat
+    if (r.fade > 1.5) return finish('faded', ev);
+    return ev;
+  }
+
   return {
     G, FT, GAM, GRID, SPOTS, PRESETS, FEATURE_DEFAULTS, clamp, sizeName, windName, shoreY, shoreSlope, buildSim, sample, setMult, waveAt,
-    rideCondAt, bestSpot, report, faceLen, slopeAt, createRide, stepRide, popUp, PADDLE_MAX,
+    rideCondAt, bestSpot, report, faceLen, slopeAt, createRide, stepRide, popUp, PADDLE_MAX, createRideWorld, stepRideWorld, crestSnap,
   };
 });

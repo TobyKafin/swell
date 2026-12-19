@@ -53,6 +53,34 @@ for (const [name, inp] of Object.entries(S.PRESETS)) {
     }
     console.log(`   ${label.padEnd(10)} ${JSON.stringify(outcomes)} avg ${(pct * 100).toFixed(0)}% of wave`);
   }
+  // The same, on the real wave: stand up at the best peak on each of the next twelve waves
+  // that will have you, and ride what the cove actually does with it.
+  {
+    const outcomes = {};
+    let dist = 0, secs = 0, rides = 0, tt = 30;
+    for (let seed = 1; seed <= 12 && tt < 30 + sim.inp.period * 60; seed++) {
+      let p = null;
+      for (; tt < 30 + sim.inp.period * 60; tt += 0.05) {
+        p = S.popUp(sim, c.x, c.y, tt, S.PADDLE_MAX);
+        if (p.ok && p.u > (p.lo + p.hi) / 2) break;
+      }
+      if (!p || !p.ok) break;
+      const rand = seeded(seed), r = S.createRideWorld(sim, p.n, c.x, c.y, tt, rand, p.u);
+      let t = tt;
+      while (!r.over && r.t < 180) {
+        // like anyone who can surf, it slows down when it gets too far out in front of the curl
+        S.stepRideWorld(r, 1 / 60, Object.assign(autopilot(r, 0.6), { stall: r.curl > 14 }), rand, t);
+        t += 1 / 60;
+      }
+      outcomes[r.over || 'timeout'] = (outcomes[r.over || 'timeout'] || 0) + 1;
+      dist += r.dist;
+      secs += r.t;
+      rides++;
+      if (!Number.isFinite(r.q) || !Number.isFinite(r.wx) || !Number.isFinite(r.wy)) failed = true;
+      tt += sim.inp.period * 0.6; // on to the next wave
+    }
+    console.log(`   real wave  ${JSON.stringify(outcomes)} avg ${rides ? (dist / rides).toFixed(0) : 0} m in ${rides ? (secs / rides).toFixed(1) : 0} s over ${rides} rides`);
+  }
 }
 // Popping up: at the best peak of the home break, sweep a few wave periods in small steps.
 // Paddling flat out there must be a window to stand up in, between a quarter second and
