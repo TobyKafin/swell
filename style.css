@@ -140,3 +140,5 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 #camMode { width: 100%; margin-bottom: 9px; }
 label.check { display: flex; align-items: center; gap: 7px; font-size: 13px; cursor: pointer; }
 label.check input { accent-color: var(--accent); margin: 0; }
+label.check + label.check { margin-top: -5px; }
+input[type=range]:disabled { opacity: 0.45; cursor: default; }

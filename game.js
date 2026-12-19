@@ -152,7 +152,7 @@ import { createMapView } from './mapview.js';
 
   // ---- Keys --------------------------------------------------------------------
   const keys = {};
-  const CAM_KEYS = ['q', 'e', 'r', 'f', '=', '+', '-'];
+  const CAM_KEYS = ['q', 'e', 'shift'];
   const GAME_KEYS = [' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'];
   window.addEventListener('keydown', (e) => {
     const k = (e.key || '').toLowerCase();
@@ -170,7 +170,7 @@ import { createMapView } from './mapview.js';
     e.preventDefault();
     const act = document.activeElement;
     if (act && act !== document.body && act.blur) act.blur();
-    if (!keys[k] && k === ' ') onSpace();
+    if (!keys[k] && k === ' ' && !camMode) onSpace();
     keys[k] = true;
   });
   window.addEventListener('keyup', (e) => {
@@ -239,12 +239,11 @@ import { createMapView } from './mapview.js';
     let kx = (kRight() ? sp : 0) - (kLeft() ? sp : 0), ky = (kUp() ? sp : 0) - (kDown() ? sp : 0);
     if (camMode) {
       // the keys fly the camera, and the surfer sits and waits
-      if (kx || ky) panBy(Math.sign(kx) * H * 0.8 * dt, Math.sign(ky) * H * 0.8 * dt);
-      const turn = (keys.e ? 1 : 0) - (keys.q ? 1 : 0), nod = (keys.f ? 1 : 0) - (keys.r ? 1 : 0), zz = (keys['='] || keys['+'] ? 1 : 0) - (keys['-'] ? 1 : 0);
-      if (turn || nod || zz) {
-        cam.yaw += turn * 60 * dt;
-        cam.tilt += nod * 40 * dt;
-        cam.zoom *= Math.exp(zz * 1.2 * dt);
+      const v = Math.max(10, cam.ph * 1.3) * dt; // faster the higher you are
+      const up = (keys[' '] ? 1 : 0) - (keys.shift ? 1 : 0), turn = (keys.e ? 1 : 0) - (keys.q ? 1 : 0);
+      if (kx || ky || up) flyBy(Math.sign(kx) * v, Math.sign(ky) * v, up * v * 0.7);
+      if (turn) {
+        cam.yaw += turn * 70 * dt;
         showCam(true);
       }
       kx = ky = 0;
@@ -439,11 +438,7 @@ import { createMapView } from './mapview.js';
     mouse.inside = true;
     if (mode !== 'lineup') return;
     if (camMode) {
-      if (camDrag && camDrag.orbit) {
-        cam.yaw -= mdx * 0.3;
-        cam.tilt += mdy * 0.25;
-        showCam(true);
-      } else if (camDrag) panBy(-mdx, mdy);
+      if (camDrag) lookBy(mdx * 0.18, mdy * 0.18);
       return;
     }
     const d = mouse.drag;
@@ -489,8 +484,8 @@ import { createMapView } from './mapview.js';
   });
   canvas.addEventListener('mousedown', (e) => {
     if (mode === 'lineup' && camMode) {
-      // drag slides the map under you. Right-drag or Option-drag swings the camera around.
-      camDrag = { x: mouse.x, y: mouse.y, orbit: e.button === 2 || e.altKey };
+      // holding the mouse button and moving looks around too
+      camDrag = true;
       e.preventDefault();
       return;
     }
@@ -550,13 +545,9 @@ import { createMapView } from './mapview.js';
       e.preventDefault();
       if (gest) return;
       const k = e.deltaMode === 1 ? 16 : 1; // a mouse wheel counts in lines
-      if (e.ctrlKey || e.metaKey) {
-        cam.zoom *= Math.exp(-e.deltaY * k * 0.012); // a trackpad pinch arrives as ctrl + wheel
-        showCam(true);
-      } else if (e.shiftKey) {
-        cam.yaw += (e.deltaX || e.deltaY) * k * 0.25;
-        showCam(true);
-      } else panBy(e.deltaX * k, -e.deltaY * k);
+      // a trackpad pinch arrives as ctrl + wheel: move along the line of sight
+      if (e.ctrlKey || e.metaKey) flyBy(0, 0, 0, -e.deltaY * k * 0.012 * Math.max(15, cam.ph) * 1.5);
+      else lookBy(e.deltaX * k * 0.12, e.deltaY * k * 0.12); // two fingers look around
       return;
     }
     const hit = grabAt(mouse.x, mouse.y);
@@ -936,7 +927,7 @@ import { createMapView } from './mapview.js';
     ride: [['W S', 'steer up and down'], ['A', 'stall']],
     wipeout: [],
     summary: [['Space', 'paddle back out']],
-    camera: [['Two fingers', 'slide'], ['Pinch', 'zoom'], ['W A S D', 'fly'], ['Q E', 'turn'], ['R F', 'tilt'], ['Right-drag', 'swing around'], ['C', 'done']],
+    camera: [['W A S D', 'move'], ['Two fingers', 'look around'], ['Space', 'up'], ['Shift', 'down'], ['Pinch', 'closer, further'], ['Q E', 'turn'], ['C', 'done']],
   };
   const MODE_NAME = { lineup: 'Lineup', ride: 'Riding', wipeout: 'Wipeout', summary: 'Wave over' };
   let shownMode = '';
@@ -1000,65 +991,90 @@ import { createMapView } from './mapview.js';
 
   if (params.get('select')) sel = { type: params.get('select')[0] === 's' ? 'shore' : 'feat', i: parseInt(params.get('select').slice(1), 10) }; // debug: s3 or f0
   // ---- The camera ---------------------------------------------------------------------
-  // Normally it follows the surfer. Camera mode (the button, or C) hands the trackpad,
-  // the mouse and the WASD keys to the camera instead, and it stays where you leave it.
-  const CAM0 = { tilt: 42, yaw: 0, zoom: 2.2, follow: true, tx: 0, ty: 150 };
+  // Two cameras. Normally it circles the surfer: tilt, turn, zoom. Camera mode (the
+  // button, or C) is a fly camera, like a first-person game: WASD moves you, two
+  // fingers on the trackpad look around. It stays where you leave it.
+  const CAM0 = { tilt: 42, yaw: 0, zoom: 2.2, follow: true, px: 0, py: 0, ph: 80, flip: false };
   const cam = Object.assign({}, CAM0);
   let camMode = false, camDrag = null;
   try {
-    const saved = JSON.parse(window.localStorage.getItem('swell.cam2') || 'null');
+    const saved = JSON.parse(window.localStorage.getItem('swell.cam3') || 'null');
     if (saved)
       Object.assign(cam, {
-        tilt: clamp(+saved.tilt || CAM0.tilt, 10, 90), yaw: clamp(+saved.yaw || 0, -180, 180), zoom: clamp(+saved.zoom || CAM0.zoom, 1, 10),
-        follow: saved.follow !== false, tx: +saved.tx || 0, ty: +saved.ty || 150,
+        tilt: clamp(+saved.tilt || CAM0.tilt, -30, 90), yaw: +saved.yaw || 0, zoom: clamp(+saved.zoom || CAM0.zoom, 1, 10),
+        follow: saved.follow !== false, px: +saved.px || 0, py: +saved.py || 0, ph: +saved.ph || 80, flip: !!saved.flip,
       });
   } catch (e) { /* fine */ }
   if (params.get('tilt')) cam.tilt = parseFloat(params.get('tilt')); // debug
   if (params.get('yaw')) cam.yaw = parseFloat(params.get('yaw'));
   if (params.get('zoom')) cam.zoom = parseFloat(params.get('zoom'));
-  if (params.get('at')) Object.assign(cam, { follow: false, tx: +params.get('at').split(',')[0], ty: +params.get('at').split(',')[1] });
+  if (params.get('at')) {
+    const p = params.get('at').split(',').map(Number); // debug: x,y,height of a parked fly camera
+    Object.assign(cam, { follow: false, px: p[0], py: p[1], ph: p[2] || 40 });
+  }
   function showCam(save) {
-    cam.tilt = clamp(cam.tilt, 10, 90);
+    const free = !cam.follow;
+    cam.tilt = clamp(cam.tilt, free ? -30 : 10, 90); // only the fly camera can look up at the sky
     cam.zoom = clamp(cam.zoom, 1, 10);
     cam.yaw = ((((cam.yaw + 180) % 360) + 360) % 360) - 180; // keep turning past the back
+    cam.ph = clamp(cam.ph, 1.2, 700);
+    cam.px = clamp(cam.px, -900, 900);
+    cam.py = clamp(cam.py, -500, 1200);
+    mapView.setView(cam.tilt, cam.yaw, cam.zoom, free ? { x: cam.px, y: cam.py, h: cam.ph } : null);
+    const zoom = free ? mapView.viewInfo().zoom : cam.zoom;
+    $('tilt').min = free ? -30 : 10;
     $('tilt').value = cam.tilt;
     $('yaw').value = cam.yaw;
-    $('tiltVal').textContent = cam.tilt >= 89 ? 'straight down' : Math.round(cam.tilt) + '°';
+    const t = Math.round(cam.tilt);
+    $('tiltVal').textContent = t >= 89 ? 'straight down' : t < 0 ? -t + '° up' : t + '°';
     const y = Math.round(cam.yaw);
     $('yawVal').textContent = y === 0 ? 'straight out' : Math.abs(y) + '° ' + (y < 0 ? 'left' : 'right');
-    $('zoom').value = cam.zoom;
+    $('zoom').value = zoom;
+    $('zoom').disabled = free; // flying, you zoom by getting closer
     // zoomed out, the surfer is drawn bigger than life. Say how much.
-    const big = Math.max(1, 2.5 / cam.zoom);
-    $('zoomVal').textContent = cam.zoom.toFixed(1) + '×, ' + (big <= 1.001 ? 'true to scale' : 'surfer ' + big.toFixed(1) + '× life size');
+    const big = Math.max(1, 2.5 / zoom);
+    $('zoomVal').textContent = (free ? Math.round(cam.ph) + ' m up, ' : zoom.toFixed(1) + '×, ') + (big <= 1.001 ? 'true to scale' : 'surfer ' + big.toFixed(1) + '×');
     $('follow').checked = cam.follow;
-    mapView.setView(cam.tilt, cam.yaw, cam.zoom, cam.follow ? null : [cam.tx, cam.ty]);
+    $('flip').checked = cam.flip;
     if (save)
       try {
-        window.localStorage.setItem('swell.cam2', JSON.stringify(cam));
+        window.localStorage.setItem('swell.cam3', JSON.stringify(cam));
       } catch (e) { /* fine */ }
   }
-  // Slide the camera over the map. rx, uy are pixels: right across the screen, and up it.
-  function panBy(rx, uy) {
+  // Let go of the surfer: the fly camera starts exactly where the circling one is now.
+  function freeCam() {
+    if (!cam.follow) return;
     const v = mapView.viewInfo();
-    if (cam.follow) {
-      // let go of the surfer, starting from wherever the camera is looking now
-      cam.follow = false;
-      cam.tx = v.tx;
-      cam.ty = v.ty;
-    }
-    const ya = (cam.yaw * Math.PI) / 180, mr = rx * v.mpp, mu = (uy * v.mpp) / Math.max(0.3, Math.sin((cam.tilt * Math.PI) / 180));
-    cam.tx = clamp(cam.tx + mr * Math.cos(ya) + mu * Math.sin(ya), GRID.X0 - 150, GRID.X0 + GRID.LX + 150);
-    cam.ty = clamp(cam.ty + mu * Math.cos(ya) - mr * Math.sin(ya), -150, GRID.LY + 200);
+    Object.assign(cam, { follow: false, px: v.px, py: v.py, ph: v.h });
+  }
+  // Look around without moving. Degrees to the right, degrees down.
+  function lookBy(right, down) {
+    freeCam();
+    const s = cam.flip ? -1 : 1;
+    cam.yaw += right * s;
+    cam.tilt += down * s;
+    showCam(true);
+  }
+  // Move without turning. Meters: sideways, forward over the ground, up, and along the line of sight.
+  function flyBy(right, fwd, up, along) {
+    freeCam();
+    const ya = (cam.yaw * Math.PI) / 180, p = (cam.tilt * Math.PI) / 180;
+    const f = fwd + (along || 0) * Math.cos(p);
+    cam.px += right * Math.cos(ya) + f * Math.sin(ya);
+    cam.py += f * Math.cos(ya) - right * Math.sin(ya);
+    cam.ph += up - (along || 0) * Math.sin(p);
     showCam(true);
   }
   function setCamMode(on) {
     camMode = on && mode === 'lineup';
     camDrag = null;
     mouse.drag = null;
+    if (camMode) freeCam();
     $('camMode').classList.toggle('on', camMode);
     $('camMode').textContent = camMode ? 'Done' : 'Move camera';
     canvas.style.cursor = camMode ? 'move' : 'default';
     shownMode = ''; // redraw the key hints
+    showCam(true);
   }
   for (const id of ['tilt', 'yaw', 'zoom']) {
     $(id).addEventListener('input', () => {
@@ -1068,21 +1084,27 @@ import { createMapView } from './mapview.js';
     $(id).addEventListener('change', () => $(id).blur());
   }
   $('follow').addEventListener('change', () => {
-    if (!$('follow').checked) {
-      const v = mapView.viewInfo();
-      cam.tx = v.tx;
-      cam.ty = v.ty;
-    }
-    cam.follow = $('follow').checked;
+    if ($('follow').checked) {
+      // back to circling the surfer, from about as far away as you were
+      cam.zoom = mapView.viewInfo().zoom;
+      cam.follow = true;
+      if (camMode) setCamMode(false);
+    } else freeCam();
     showCam(true);
     $('follow').blur();
+  });
+  $('flip').addEventListener('change', () => {
+    cam.flip = $('flip').checked;
+    showCam(true);
+    $('flip').blur();
   });
   $('camMode').addEventListener('click', () => {
     setCamMode(!camMode);
     $('camMode').blur();
   });
   $('camReset').addEventListener('click', () => {
-    Object.assign(cam, CAM0);
+    Object.assign(cam, CAM0, { flip: cam.flip });
+    if (camMode) setCamMode(false);
     showCam(true);
     $('camReset').blur();
   });
@@ -1091,13 +1113,14 @@ import { createMapView } from './mapview.js';
   canvas.addEventListener('gesturestart', (e) => {
     if (!camMode) return;
     e.preventDefault();
-    gest = { zoom: cam.zoom, yaw: cam.yaw };
+    gest = { scale: 1, rot: 0 };
   });
   canvas.addEventListener('gesturechange', (e) => {
     if (!camMode || !gest) return;
     e.preventDefault();
-    cam.zoom = gest.zoom * e.scale;
-    cam.yaw = gest.yaw - e.rotation;
+    flyBy(0, 0, 0, Math.log(e.scale / gest.scale) * Math.max(15, cam.ph) * 1.5); // pinch out to move in
+    cam.yaw -= e.rotation - gest.rot;
+    gest = { scale: e.scale, rot: e.rotation };
     showCam(true);
   });
   canvas.addEventListener('gestureend', () => (gest = null));

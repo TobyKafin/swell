@@ -515,7 +515,7 @@ export function createMapView(canvas) {
     d = Math.atan2(Math.sin(d), Math.cos(d));
     face += d * Math.min(1, dt * 6);
     surfer.position.set(x, lift * U.uVex.value + 0.045 * surfer.scale.x, -y);
-    if (zoom > 1 && (x !== sx || y !== sy)) {
+    if (!free && zoom > 1 && (x !== sx || y !== sy)) {
       sx = x;
       sy = y;
       placeCamera();
@@ -543,7 +543,7 @@ export function createMapView(canvas) {
     });
   }
 
-  let tilt = 52, yaw = 0, zoom = 1, sx = 0, sy = 150, lastSim = null, vw = 1, vh = 1, free = null, cur = { tx: 0, ty: 150, mpp: 1 };
+  let tilt = 52, yaw = 0, zoom = 1, sx = 0, sy = 150, lastSim = null, vw = 1, vh = 1, free = null, cur = { px: 0, py: 0, h: 100, zoom: 1 };
   // The camera circles a spot in the lineup. Tilt is how far down it looks (90 is
   // straight down). Yaw swings it around so you look off to the left or right.
   // Zooming in shrinks the surfer and the waves back toward life size. See BIG.
@@ -559,20 +559,25 @@ export function createMapView(canvas) {
     // zoomed in, the camera follows the surfer instead of the middle of the map
     const f = Math.min(1, (zoom - 1) / 1.2);
     let tx = sx * f, ty = LY * (0.5 + 0.2 * Math.cos(th)) * (1 - f) + sy * f;
-    if (free) {
-      // the player has taken the camera and put it somewhere
-      tx = free[0];
-      ty = free[1];
-    }
-    dist /= zoom;
     const sn = Math.sin(ya), cs = Math.cos(ya);
-    camera.position.set(tx - sn * dist * Math.cos(th), dist * Math.sin(th), -ty + cs * dist * Math.cos(th));
-    camera.up.set(Math.sin(th) * sn, Math.cos(th) + 1e-4, -Math.sin(th) * cs);
-    camera.lookAt(tx, 0, -ty);
+    if (free) {
+      // The fly camera: a position, and a direction to look in. th is how far down it looks.
+      camera.position.set(free.x, free.h, -free.y);
+      camera.up.set(Math.sin(th) * sn, Math.cos(th) + 1e-4, -Math.sin(th) * cs);
+      camera.lookAt(free.x + sn * Math.cos(th), free.h - Math.sin(th), -free.y - cs * Math.cos(th));
+      // how zoomed in this feels: how far away is the water you are looking at?
+      const reach = free.h / Math.max(0.15, Math.sin(th));
+      setZoom(Math.min(10, Math.max(1, dist / reach)));
+    } else {
+      dist /= zoom;
+      camera.position.set(tx - sn * dist * Math.cos(th), dist * Math.sin(th), -ty + cs * dist * Math.cos(th));
+      camera.up.set(Math.sin(th) * sn, Math.cos(th) + 1e-4, -Math.sin(th) * cs);
+      camera.lookAt(tx, 0, -ty);
+    }
     camera.updateMatrixWorld();
-    cur = { tx, ty, mpp: (2 * dist * half) / vh };
+    cur = { px: camera.position.x, py: -camera.position.z, h: camera.position.y, zoom };
   }
-  const viewInfo = () => cur; // where the camera is looking, and meters per screen pixel there
+  const viewInfo = () => cur; // where the camera is, and how zoomed in it is
 
   function setSim(sim) {
     const N = NX * NY, a = sim.sw1, b = sim.sw2;
@@ -611,15 +616,18 @@ export function createMapView(canvas) {
     camera.updateProjectionMatrix();
     placeCamera();
   }
+  function setZoom(z) {
+    if (z === zoom) return;
+    zoom = z;
+    U.uVex.value = ex(BIG);
+    surfer.scale.setScalar(ex(BIG));
+  }
+  // freeAt = { x, y, h } switches to the fly camera. Otherwise it circles the surfer.
   function setView(tiltDeg, yawDeg, zoomBy, freeAt) {
     free = freeAt || null;
     tilt = tiltDeg;
     yaw = yawDeg;
-    if (zoomBy && zoomBy !== zoom) {
-      zoom = zoomBy;
-      U.uVex.value = ex(BIG);
-      surfer.scale.setScalar(ex(BIG));
-    }
+    if (!free && zoomBy) setZoom(zoomBy);
     placeCamera();
   }
   function render(time) {
