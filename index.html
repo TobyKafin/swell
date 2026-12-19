@@ -57,13 +57,16 @@
   </section>
 
   <details open><summary>Coast</summary>
-    <p class="hint">Click a dot on the map to select it. Add things here.</p>
-    <div class="presets three">
-      <button data-add="bar">+ Sandbar</button>
-      <button data-add="reef">+ Reef</button>
-      <button data-add="rocks">+ Rocks</button>
+    <button id="editBeach" class="wide" title="Unlock the shoreline, sandbars, reefs and rocks, and look down on the cove from above (E)">Shape the beach</button>
+    <div id="coastTools" hidden>
+      <p class="hint">Click a dot on the map to select it. Add things here.</p>
+      <div class="presets three">
+        <button data-add="bar">+ Sandbar</button>
+        <button data-add="reef">+ Reef</button>
+        <button data-add="rocks">+ Rocks</button>
+      </div>
+      <div id="inspector"></div>
     </div>
-    <div id="inspector"></div>
   </details>
   <details open><summary>Swell</summary>
   <label>Height <span id="swellVal"></span>

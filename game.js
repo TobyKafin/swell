@@ -183,6 +183,11 @@ import { createMapView } from './mapview.js';
       } catch (err) { /* fine */ }
       return;
     }
+    if (mode === 'lineup' && !camMode && k === 'e') {
+      e.preventDefault();
+      return setEdit(!editMode);
+    }
+    if (k === 'escape' && editMode) return setEdit(false);
     if (k === 'escape' && surfView) return setSurfView(false);
     if (GAME_KEYS.indexOf(k) < 0 && !(camMode && CAM_KEYS.indexOf(k) >= 0) && !(surfView && k === 'q')) return;
     e.preventDefault();
@@ -487,6 +492,7 @@ import { createMapView } from './mapview.js';
   // { type: 'len' | 'wid', i } on the selected feature.
   const mouse = { x: 0, y: 0, x0: 0, y0: 0, inside: false, drag: null };
   let sel = null;
+  let editMode = false, editBack = null, camAnim = null; // shaping the beach: see setEdit
   const FEAT_NAME = { reef: 'Reef', bar: 'Sandbar', rocks: 'Rocks' };
   const FEAT_COLOR = { reef: '#ffb38a', bar: '#ffe9a8', rocks: '#d5dde2' };
   const FEAT_MAX = { reef: [140, 110], bar: [180, 70], rocks: [70, 50] }; // longest half length, widest half width
@@ -517,6 +523,7 @@ import { createMapView } from './mapview.js';
       }
     };
     near(me.x, me.y, { type: 'me' });
+    if (!editMode) return hit; // the coast is locked until you ask to change it
     inputs.features.forEach((f, i) => near(f.x, f.y, { type: 'feat', i }));
     inputs.shore.forEach((p, i) => near(p.x, p.y, { type: 'shore', i }));
     if (sel && sel.type === 'feat' && inputs.features[sel.i]) {
@@ -547,6 +554,7 @@ import { createMapView } from './mapview.js';
   }
   document.querySelectorAll('[data-add]').forEach((b) =>
     b.addEventListener('click', () => {
+      if (!editMode) setEdit(true);
       addFeature(b.getAttribute('data-add'));
       b.blur();
     })
@@ -702,7 +710,7 @@ import { createMapView } from './mapview.js';
   });
   // double-click the shoreline to add a point there
   canvas.addEventListener('dblclick', () => {
-    if (mode !== 'lineup' || camMode || surfView || grabAt(mouse.x, mouse.y)) return;
+    if (mode !== 'lineup' || camMode || surfView || !editMode || grabAt(mouse.x, mouse.y)) return;
     const wp = mapView.unproject(mouse.x, mouse.y);
     if (!wp) return;
     const wx = wp[0], sh = inputs.shore;
@@ -751,7 +759,7 @@ import { createMapView } from './mapview.js';
     };
 
     // handles: the shoreline points and the features
-    const show = !surfView && (mouse.inside || mouse.drag || sel);
+    const show = editMode && !surfView && (mouse.inside || mouse.drag || sel);
     if (show) {
       const hot = mouse.drag || grabAt(mouse.x, mouse.y);
       ctx.strokeStyle = 'rgba(255,255,255,0.4)';
@@ -1178,7 +1186,8 @@ import { createMapView } from './mapview.js';
 
   // ---- Main loop ---------------------------------------------------------------------------
   const KEYS = {
-    lineup: [['W A S D', 'paddle'], ['F', 'get in the water'], ['C', 'move the camera'], ['Drag', 'move a dot, or yourself'], ['Double-click', 'add a shore point'], ['Right-click', 'delete']],
+    lineup: [['W A S D', 'paddle'], ['F', 'get in the water'], ['C', 'move the camera'], ['E', 'shape the beach'], ['Drag', 'move yourself']],
+    edit: [['Drag', 'move a dot'], ['Double-click', 'add a shore point'], ['Right-click', 'delete'], ['C', 'move the camera'], ['E', 'done']],
     ride: [['W', 'up the face'], ['S', 'down the face'], ['A or D', 'slow down, let the curl catch up'], ['G', 'goofy / regular']],
     surf: [['W', 'paddle'], ['A D', 'turn'], ['S', 'back up'], ['Space', 'pop up'], ['Q', 'look back'], ['G', 'goofy / regular'], ['F', 'back to the map']],
     wipeout: [],
@@ -1200,8 +1209,8 @@ import { createMapView } from './mapview.js';
       setSurfView(true);
     }
     shownMode = mode;
-    const hints = camMode ? 'camera' : surfView ? 'surf' : mode;
-    $('modeTag').textContent = camMode ? 'Camera' : surfView ? 'In the water' : MODE_NAME[mode];
+    const hints = camMode ? 'camera' : surfView ? 'surf' : editMode && mode === 'lineup' ? 'edit' : mode;
+    $('modeTag').textContent = camMode ? 'Camera' : surfView ? 'In the water' : editMode && mode === 'lineup' ? 'Shaping the beach' : MODE_NAME[mode];
     $('camPanel').hidden = mode !== 'lineup' || surfView;
     const bar = $('keys');
     bar.textContent = '';
@@ -1251,6 +1260,7 @@ import { createMapView } from './mapview.js';
       mapView.faceLines(surfView ? [-S.sample(sim.sw1.dy, me.x, me.y) * fl, S.sample(sim.sw1.dx, me.x, me.y) * fl] : null, tubeNow);
       mapView.setSurfer(me.x, me.y, mouse.drag && mouse.drag.type === 'me' ? 0.6 : waterLift(me.x, me.y), me.heading, me.paddling, clock, dt, surfView);
       if (surfView) surfCam(dt);
+      else stepCamAnim(dt);
       mapView.render(clock);
       drawLineup();
     } else {
@@ -1370,6 +1380,7 @@ import { createMapView } from './mapview.js';
   let surfAfter = false, surfView = false, surfYaw = 180, surfLook = 0, surfH = 3, surfTilt = 5, surfSnap = false;
   function setSurfView(on) {
     on = on && mode === 'lineup';
+    if (on && editMode) setEdit(false, true);
     if (on && camMode) setCamMode(false);
     surfView = on;
     sel = null;
@@ -1406,6 +1417,53 @@ import { createMapView } from './mapview.js';
     surfSnap = false; // the surfer sits a little below the middle
     mapView.setView(surfTilt, yaw, 0, { x: cx, y: cy, h: surfH });
   }
+  // ---- Shaping the beach. The coast is locked until you switch this on. Then the dots appear
+  // and the camera climbs to look almost straight down on the whole cove, bluffs and all.
+  const EDIT_VIEW = { tilt: 70, yaw: 0, px: 0, py: -68, ph: 470 };
+  function setEdit(on, quick) {
+    on = !!on && mode === 'lineup';
+    if (on === editMode) return;
+    if (on && surfView) setSurfView(false);
+    editMode = on;
+    sel = null;
+    mouse.drag = null;
+    renderInspector();
+    $('editBeach').classList.toggle('on', on);
+    $('editBeach').textContent = on ? 'Done shaping' : 'Shape the beach';
+    $('coastTools').hidden = !on;
+    shownMode = ''; // redraw the key hints
+    if (on) {
+      editBack = Object.assign({}, cam);
+      freeCam(); // from wherever the camera is now
+      camAnim = { to: EDIT_VIEW, t: 0, from: { tilt: cam.tilt, yaw: cam.yaw, px: cam.px, py: cam.py, ph: cam.ph } };
+    } else if (editBack) {
+      const back = editBack;
+      editBack = null;
+      if (quick || back.follow) {
+        camAnim = null;
+        Object.assign(cam, back);
+        if (!quick) showCam(true);
+      } else camAnim = { to: back, t: 0, from: { tilt: cam.tilt, yaw: cam.yaw, px: cam.px, py: cam.py, ph: cam.ph }, save: true };
+    }
+  }
+  function stepCamAnim(dt) {
+    if (!camAnim) return;
+    const a = camAnim;
+    a.t = Math.min(1, a.t + dt / 0.9);
+    const e = a.t * a.t * (3 - 2 * a.t), turn = ((((a.to.yaw - a.from.yaw) % 360) + 540) % 360) - 180;
+    cam.follow = false;
+    cam.tilt = a.from.tilt + (a.to.tilt - a.from.tilt) * e;
+    cam.yaw = a.from.yaw + turn * e;
+    cam.px = a.from.px + (a.to.px - a.from.px) * e;
+    cam.py = a.from.py + (a.to.py - a.from.py) * e;
+    cam.ph = a.from.ph + (a.to.ph - a.from.ph) * e;
+    if (a.t >= 1) camAnim = null;
+    showCam(a.t >= 1 && !!a.save); // only the view you came back to is remembered
+  }
+  $('editBeach').addEventListener('click', () => {
+    setEdit(!editMode);
+    $('editBeach').blur();
+  });
   function setCamMode(on) {
     if (on && surfView) setSurfView(false);
     camMode = on && mode === 'lineup';
@@ -1526,6 +1584,16 @@ import { createMapView } from './mapview.js';
   if (SURF0 !== null && !AUTO) {
     setSurfView(true);
     if (SURF0 === 'back') keys.q = true, (surfLook = 1);
+  }
+  if (params.get('edit') !== null || params.get('select')) {
+    // debug: start in the beach-shaping view, already up there
+    const s0 = sel;
+    setEdit(true);
+    sel = s0;
+    camAnim = null;
+    Object.assign(cam, EDIT_VIEW, { follow: false });
+    showCam(false);
+    renderInspector();
   }
   window.__swell = { get mode() { return mode; }, get ride() { return ride; }, get sim() { return sim; }, me, inputs, session };
   window.requestAnimationFrame(frame);

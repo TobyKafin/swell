@@ -145,3 +145,7 @@ input[type=range]:disabled { opacity: 0.45; cursor: default; }
 .row { display: flex; gap: 6px; margin-bottom: 9px; }
 .row button { flex: 1; font-size: 12px; padding: 4px 6px; }
 .row button[hidden] { display: none; }
+
+/* the switch that unlocks the coast for editing */
+#editBeach { width: 100%; margin: 0 0 10px; }
+#coastTools[hidden] { display: none; }
