@@ -194,6 +194,48 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * vec4(vPos, 1.0);
 }`;
 
+// The ink line along every crest. It is the land drawn a second time, in ink. Where a
+// slope faces the camera the copy is tucked just under the real ground, out of sight.
+// Where a slope faces away, over the back of a hill, the copy is puffed out, so a sliver
+// of it shows above the crest. The puff grows with distance to keep the line a steady width.
+const CREST_VERT = COMMON + /* glsl */ `
+uniform float uVexLand;
+varying vec3 vPos;
+varying vec3 vBase;
+float hgt(vec2 w) {
+  vec2 wc = clamp(w, vec2(uGrid.x, 0.0), vec2(uGrid.x + uGrid.y, uGrid.z));
+  vec2 tc = vec2((wc.x - uGrid.x) / uGrid.y, wc.y / uGrid.z);
+  float h = texture2D(tA, tc).r;
+  return h < 0.0 ? landEl(w, h, texture2D(tB, tc).a) * uVexLand : -h;
+}
+void main() {
+  vec2 w = position.xy;
+  float y = hgt(w), e = 2.5;
+  vec3 N = normalize(vec3(-(hgt(w + vec2(e, 0.0)) - hgt(w - vec2(e, 0.0))) / (2.0 * e), 1.0, (hgt(w + vec2(0.0, e)) - hgt(w - vec2(0.0, e))) / (2.0 * e)));
+  vec3 p = vec3(w.x, y, -w.y);
+  vBase = p;
+  vec3 V = cameraPosition - p;
+  float dist = length(V);
+  float d = clamp(dist * 0.0042, 0.05, 3.0);
+  float away = smoothstep(0.0, 0.06, -dot(N, V / dist));
+  p += y > 1.2 ? N * d * (away * 2.0 - 1.0) : vec3(0.0, -1.0, 0.0);
+  vPos = p;
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}`;
+const CREST_FRAG = /* glsl */ `
+uniform vec3 uSky; uniform vec2 uFog;
+varying vec3 vPos;
+varying vec3 vBase;
+void main() {
+  // only ground that truly faces away may show: the big far triangles are not to be trusted
+  vec3 N = normalize(cross(dFdx(vBase), dFdy(vBase)));
+  if (N.y < 0.0) N = -N;
+  if (dot(N, cameraPosition - vBase) > 0.0) discard;
+  float dist = length(cameraPosition - vPos);
+  vec3 c = mix(vec3(0.17, 0.14, 0.11), vec3(0.93, 0.87, 0.72), 0.42 * smoothstep(50.0, 520.0, dist));
+  gl_FragColor = vec4(mix(c, uSky, smoothstep(uFog.x, uFog.y, dist) * 0.9), 1.0);
+}`;
+
 const GROUND_FRAG = COMMON + /* glsl */ `
 uniform vec2 uFog;
 uniform vec3 uSky, uSun;
@@ -334,7 +376,9 @@ export function createMapView(canvas) {
   const water = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: U, vertexShader: WATER_VERT, fragmentShader: WATER_FRAG, side: THREE.DoubleSide }));
   ground.frustumCulled = water.frustumCulled = false;
   water.renderOrder = 1;
-  scene.add(ground, water);
+  const crest = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: U, vertexShader: CREST_VERT, fragmentShader: CREST_FRAG, side: THREE.DoubleSide }));
+  crest.frustumCulled = false;
+  scene.add(ground, crest, water);
 
   // Sky: fog at the horizon, pale blue overhead, a warm glow where the sun is.
   const sky = new THREE.Mesh(
