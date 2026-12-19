@@ -193,6 +193,10 @@ void main() {
 
   // swell: each wave is a lit front, a shadowed back, and a bright line along the crest
   float size = clamp(q.m * q.Hs / 0.9, 0.0, 1.0) * smoothstep(0.1, 0.6, d) * (1.0 - q.broken);
+  // Halfway between two waves the count of where-in-the-wave-are-we jumps from one wave to the
+  // next. Every soft edge below goes wrong on that one row of pixels and draws a thin dark line
+  // across the sea. So nothing wave-shaped is painted there.
+  size *= 1.0 - step(1.0, fwidth(q.loc));
   float front = cut(-1.15, q.loc) * (1.0 - cut(mix(-0.12, -0.02, q.tube), q.loc)); // loc < 0 is the shoreward face
   float back = cut(0.12, q.loc) * (1.0 - cut(1.3, q.loc));
   col = mix(col, col * 1.3 + 0.05, front * size * 0.9);
@@ -231,6 +235,14 @@ void main() {
   col = mix(col, BLACK, cut(-0.26, q.loc) * (1.0 - cut(-0.2, q.loc)) * sk * (1.0 - q.tube));  // black under the lip
   col = mix(col, BLACK, cut(0.18, q.loc) * (1.0 - cut(0.27, q.loc)) * sk);   // black over it
   col = mix(col, BLACK, cut(-fw - 0.16, q.loc) * (1.0 - cut(-fw - 0.08, q.loc)) * sk * (1.0 - uRide)); // black at the foot
+
+  // Down at water level, an ink line runs along the very top of every wave, so its top edge
+  // stands out against the sky, the sea behind it, or the next wave.
+  if (uRide > 0.5) {
+    float top = (1.0 - smoothstep(0.6, 1.0, abs(q.loc - 0.015) / (fwidth(q.loc) * 2.2 + 0.014))) * step(abs(q.loc), 0.6);
+    // only once a wave is standing up: a line along a low swell in open water looks like a crack in the sea
+    col = mix(col, BLACK, top * smoothstep(0.08, 0.3, size + q.broken * 0.3) * smoothstep(0.4, 0.7, q.brk));
+  }
 
   // wind: on a blown-out day, little white dabs all over the place
   float capV = 0.0;
