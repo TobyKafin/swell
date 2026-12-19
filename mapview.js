@@ -26,7 +26,7 @@ uniform sampler2D tB; // second swell travel time, its height, reef, rocks
 uniform vec3 uGrid;   // x0, width, height of the simulated area
 uniform vec2 uOut1, uOut2; // travel time gained per meter past the map edge, in deep water
 uniform vec3 uCell;        // one cell in texture units (x, y), and in meters
-uniform float uTime, uW1, uW2, uHas2, uGrp, uN1;
+uniform float uTime, uW1, uW2, uHas2, uGrp, uN1, uRide, uTube;
 const float TAU = 6.2832;
 
 // Set multiplier for wave number n. Must match setMult() in model.js.
@@ -43,7 +43,7 @@ float beyond(sampler2D tex, vec4 ch, vec2 tc, vec2 over, vec2 deep) {
   if (abs(g.x) > 0.6 || abs(g.y) > 0.6) g = deep; // land, or nonsense
   return dot(over, g);
 }
-struct Wv { float h; float Hs; float M; float reef; float rock; float ph; float loc; float m; float brk; float broken; float crest; float eta; };
+struct Wv { float h; float Hs; float M; float reef; float rock; float ph; float loc; float m; float brk; float broken; float crest; float eta; float tube; float xm; };
 Wv wave(vec2 w) {
   vec2 wc = clamp(w, vec2(uGrid.x, 0.0), vec2(uGrid.x + uGrid.y, uGrid.z));
   vec2 over = w - wc;
@@ -60,10 +60,30 @@ Wv wave(vec2 w) {
   float r2 = uHas2 * clamp(B.g / max(q.Hs, 0.08), 0.0, 1.2);
   q.m = max(0.0, mult(n) + r2 * cos(ph2));
   q.brk = q.m / max(q.M, 0.02);
+  // Down at water level the front of a wave is judged by its crest, not by the ground under
+  // each bit of it: a face is clean until the crest behind it has broken. Find the crest (so many
+  // meters back up the travel-time slope) and ask how close to breaking the wave is there.
+  // xm is how far ahead of the crest this point is, in meters.
+  q.tube = 0.0; q.xm = 0.0;
+  if (uRide > 0.5 && q.loc < 0.0 && q.loc > -1.5 && A.r > 0.3 && dot(over, over) < 1e-6) {
+    vec2 t = clamp(tc, uCell.xy * 1.5, 1.0 - uCell.xy * 1.5);
+    vec2 gT = vec2(texture2D(tA, t + vec2(uCell.x, 0.0)).g - texture2D(tA, t - vec2(uCell.x, 0.0)).g, texture2D(tA, t + vec2(0.0, uCell.y)).g - texture2D(tA, t - vec2(0.0, uCell.y)).g) / (2.0 * uCell.z);
+    float gl = length(gT);
+    if (gl > 0.02 && gl < 1.2) {
+      q.xm = -q.loc / (uW1 * gl);
+      vec2 pc = w - gT / gl * q.xm;
+      float Mc = texture2D(tA, vec2((pc.x - uGrid.x) / uGrid.y, pc.y / uGrid.z)).a;
+      q.brk = q.m / max(Mc, 0.02);
+      q.tube = uTube * smoothstep(0.78, 0.93, q.brk) * (1.0 - smoothstep(1.0, 1.15, q.brk));
+    }
+  }
   q.broken = smoothstep(0.96, 1.04, q.brk) * step(0.02, q.h);
   // A wave about to throw has a wall for a front: the face goes nearly vertical under the lip.
   float wall = smoothstep(0.45, 1.0, q.brk) * (1.0 - smoothstep(1.05, 1.3, q.brk));
   q.crest = pow(0.5 + 0.5 * cos(q.loc), mix(1.3, 7.0, clamp(q.brk, 0.0, 1.0)) * (q.loc < 0.0 ? 1.0 + 8.0 * wall : 1.0));
+  // Under a throwing lip the wall is scooped out: nearly sheer for a foot or so behind you,
+  // then a curved floor running out toward the beach. That hollow is the barrel.
+  if (q.tube > 0.0) q.crest = mix(q.crest, q.xm < 0.35 ? mix(1.0, 0.42, q.xm / 0.35) : 0.42 * exp(-(q.xm - 0.35) / 1.6), q.tube);
   q.eta = q.m * q.Hs * q.crest * (1.0 - 0.45 * q.broken) + uHas2 * B.g * 0.35 * cos(ph2) * smoothstep(0.5, 3.0, q.h);
   q.eta *= smoothstep(0.0, 0.35, q.h);
   return q;
@@ -136,7 +156,7 @@ void main() {
 }`;
 
 const WATER_FRAG = COMMON + /* glsl */ `
-uniform float uWind, uChop, uLine, uRide;
+uniform float uWind, uChop, uLine;
 uniform vec2 uWindDir, uFog, uRideE;
 uniform vec3 uSky, uSun;
 varying vec2 vW;
@@ -173,7 +193,7 @@ void main() {
 
   // swell: each wave is a lit front, a shadowed back, and a bright line along the crest
   float size = clamp(q.m * q.Hs / 0.9, 0.0, 1.0) * smoothstep(0.1, 0.6, d) * (1.0 - q.broken);
-  float front = cut(-1.15, q.loc) * (1.0 - cut(-0.12, q.loc)); // loc < 0 is the shoreward face
+  float front = cut(-1.15, q.loc) * (1.0 - cut(mix(-0.12, -0.02, q.tube), q.loc)); // loc < 0 is the shoreward face
   float back = cut(0.12, q.loc) * (1.0 - cut(1.3, q.loc));
   col = mix(col, col * 1.3 + 0.05, front * size * 0.9);
   col = mix(col, col * 0.68, back * size);
@@ -202,12 +222,13 @@ void main() {
   // face's colour melts into the trough instead of stopping at an edge.
   float grow = mix(1.0, smoothstep(0.02, 0.55, u), uRide);
   faceC = mix(faceC, mix(BLACK, faceC, cut(mix(0.13, 0.10, uRide) * grow, fs)), mix(1.0, smoothstep(0.0, 0.3, u), uRide));
+  faceC *= 1.0 - 0.45 * q.tube * (1.0 - smoothstep(0.3, 2.4, q.xm)); // it is dark in there, darkest against the back wall
   float onFace = front * sk * mix(cut(0.03, u), smoothstep(0.0, 0.4, u), uRide);
   col = mix(col, faceC, onFace);
   float line = cut(-0.13, q.loc) * (1.0 - cut(0.13, q.loc));
   col = mix(col, vec3(0.84, 0.96, 0.92), line * size * 0.9 * (1.0 - sk));
-  col = mix(col, vec3(1.0, 0.99, 0.95), cut(-0.2, q.loc) * (1.0 - cut(0.18, q.loc)) * sk); // the lip itself, white
-  col = mix(col, BLACK, cut(-0.26, q.loc) * (1.0 - cut(-0.2, q.loc)) * sk);  // black under the lip
+  col = mix(col, vec3(1.0, 0.99, 0.95), cut(mix(-0.2, -0.02, q.tube), q.loc) * (1.0 - cut(0.18, q.loc)) * sk); // the lip itself, white
+  col = mix(col, BLACK, cut(-0.26, q.loc) * (1.0 - cut(-0.2, q.loc)) * sk * (1.0 - q.tube));  // black under the lip
   col = mix(col, BLACK, cut(0.18, q.loc) * (1.0 - cut(0.27, q.loc)) * sk);   // black over it
   col = mix(col, BLACK, cut(-fw - 0.16, q.loc) * (1.0 - cut(-fw - 0.08, q.loc)) * sk * (1.0 - uRide)); // black at the foot
 
@@ -492,7 +513,7 @@ export function createMapView(canvas) {
     tA: { value: tA }, tB: { value: tB }, uGrid: { value: new THREE.Vector3(X0, LX, LY) },
     uOut1: { value: new THREE.Vector2() }, uOut2: { value: new THREE.Vector2() }, uCell: { value: new THREE.Vector3(1 / NX, 1 / NY, S.GRID.DX) },
     uTime: { value: 0 }, uW1: { value: 1 }, uW2: { value: 1 }, uHas2: { value: 0 }, uGrp: { value: 0 }, uN1: { value: 8 },
-    uWind: { value: 0 }, uChop: { value: 0 }, uLine: { value: 1 }, uCutaway: { value: new THREE.Vector4(0, 0, 0, 0) }, uRide: { value: 0 }, uRideE: { value: new THREE.Vector2(1, 0) }, uWindDir: { value: new THREE.Vector2(0, 1) },
+    uWind: { value: 0 }, uChop: { value: 0 }, uLine: { value: 1 }, uCutaway: { value: new THREE.Vector4(0, 0, 0, 0) }, uRide: { value: 0 }, uTube: { value: 0 }, uRideE: { value: new THREE.Vector2(1, 0) }, uWindDir: { value: new THREE.Vector2(0, 1) },
     uVex: { value: BIG }, uVexLand: { value: 1 }, uClear: { value: 1 }, uFogK: { value: 0 }, uFog: { value: new THREE.Vector2(700, 3200) },
     uSky: { value: new THREE.Color() }, uSun: { value: new THREE.Vector3(-0.5, 0.78, 0.38).normalize() },
   };
@@ -570,7 +591,8 @@ export function createMapView(canvas) {
     const hol = Math.max(0, Math.min(1, (xi - 0.3) / 0.9 + 0.25 * sim.offshore * Math.min(1, sim.inp.windKt / 12)));
     const life = (1 - sstep(1.1, 1.35, brk)) * sstep(0.5, 1.2, h);
     out.x = x; out.y = y; out.dx = dx; out.dy = dy; out.top = top; out.hol = hol;
-    out.R = top * (0.2 + 0.42 * hol) * life;         // a crumbler gets a small curl, a hollow wave one big enough to stand in
+    out.R = top * (0.2 + 0.42 * hol) * life * (1 + 0.35 * U.uRide.value); // from the water it is drawn a size up, so a person fits
+    //        // a crumbler gets a small curl, a hollow wave one big enough to stand in
     out.end = sstep(0.78, 0.93, brk) * (1.5 + 2.5 * hol); // only close to the curl, or it roofs over the face people ride on // how far round, in radians: a hollow one goes right over
     out.foam = sstep(1.0, 1.18, brk);
     return out;
@@ -922,15 +944,16 @@ export function createMapView(canvas) {
   // prone: lying on the board ready to go, whether or not the arms are working
   // riding: { bank, crouch, wipe } once they are up on their feet. bank leans the board into
   // a turn, crouch folds them down, wipe (seconds since it went wrong) sends them tumbling.
-  let lines = null; // which way is along the crest, when the faces should be drawn with lines up them
-  const faceLines = (e) => { lines = e; };
+  let lines = null, lineTube = 0; // which way is along the crest, when the faces should be drawn with lines up them, and how hollow
+  const faceLines = (e, tube) => { lines = e; lineTube = tube || 0; };
   function setSurfer(x, y, lift, heading, paddling, t, dt, prone, riding) {
     pose += ((paddling || prone ? 1 : 0) - pose) * Math.min(1, dt * 5);
     stand += ((riding ? 1 : 0) - stand) * Math.min(1, dt * 9);
     // riding or paddling, anyone down at water level gets the faces drawn to be read
     const along = riding ? riding.along : lines;
     if (along) U.uRideE.value.set(along[0], along[1]);
-    U.uRide.value = along ? 1 : 0; // the sea paints its faces to be read, not admired, while someone is on one
+    U.uRide.value = along ? 1 : 0;
+    U.uTube.value = riding ? riding.tube || 0 : lineTube; // the sea paints its faces to be read, not admired, while someone is on one
     stroke += ((paddling ? 1 : 0) - stroke) * Math.min(1, dt * 8);
     let d = heading - face;
     d = Math.atan2(Math.sin(d), Math.cos(d));

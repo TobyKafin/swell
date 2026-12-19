@@ -235,15 +235,30 @@ import { createMapView } from './mapview.js';
   }
 
   // How high the water stands at a spot right now. Mirrors wave() in mapview.js, roughly.
+  // How tall the water stands at a point. The same shape the map shader draws, wall, foam heap,
+  // barrel and all, or the surfer floats in mid-air or sinks.
+  let tubeNow = 0; // how hollow the shader is drawing barrels right now
+  const nearView = () => surfView || (mode !== 'lineup' && ride && ride.world);
   function waterLift(x, y) {
     const a = sim.sw1, ph = a.w * (clock - S.sample(a.T, x, y));
     const n = Math.round(ph / 6.2832), loc = ph - n * 6.2832;
-    const m = S.waveAt(sim, x, y, n), brk = m / Math.max(S.sample(sim.M, x, y), 0.02);
-    // The same shape the map shader draws, wall and all, or the paddler floats in mid-air.
+    const m = S.waveAt(sim, x, y, n);
+    let brk = m / Math.max(S.sample(sim.M, x, y), 0.02), tube = 0, xm = 0;
     const ss = (lo, hi, v) => { const t = clamp((v - lo) / (hi - lo), 0, 1); return t * t * (3 - 2 * t); };
     const h = S.sample(sim.h, x, y);
+    if (nearView() && loc < 0 && loc > -1.5 && h > 0.3) {
+      // down at water level the face is judged by its crest: see wave() in mapview.js
+      const D = GRID.DX, gx = (S.sample(a.T, x + D, y) - S.sample(a.T, x - D, y)) / (2 * D), gy = (S.sample(a.T, x, y + D) - S.sample(a.T, x, y - D)) / (2 * D);
+      const gl = Math.hypot(gx, gy);
+      if (gl > 0.02 && gl < 1.2) {
+        xm = -loc / (a.w * gl);
+        brk = m / Math.max(S.sample(sim.M, x - (gx / gl) * xm, y - (gy / gl) * xm), 0.02);
+        tube = tubeNow * ss(0.78, 0.93, brk) * (1 - ss(1.0, 1.15, brk));
+      }
+    }
     const wall = ss(0.45, 1.0, brk) * (1 - ss(1.05, 1.3, brk));
-    const crest = Math.pow(0.5 + 0.5 * Math.cos(loc), (1.3 + 5.7 * clamp(brk, 0, 1)) * (loc < 0 ? 1 + 8 * wall : 1));
+    let crest = Math.pow(0.5 + 0.5 * Math.cos(loc), (1.3 + 5.7 * clamp(brk, 0, 1)) * (loc < 0 ? 1 + 8 * wall : 1));
+    if (tube > 0) crest += ((xm < 0.35 ? 1 - 0.58 * (xm / 0.35) : 0.42 * Math.exp(-(xm - 0.35) / 1.6)) - crest) * tube;
     const pitch = ss(0.3, 0.98, brk) * (1 - ss(1.02, 1.3, brk)) * ss(0.4, 1.0, h);
     // Broken water is a heap of lumps piled on top of the wave. The shader builds it from noise.
     // Here it is taken as most of its full height, so a board in the whitewater rides on the
@@ -387,6 +402,7 @@ import { createMapView } from './mapview.js';
   }
   function drawRideWorld(dt) {
     const r = ride;
+    tubeNow = clamp(r.hollow * 2, 0, 1);
     rideCam(dt);
     // the board points along the crest, turned down the face or up it by however you are steering
     const hx = r.ex * Math.cos(r.th) - r.dirx * Math.sin(r.th), hy = r.ey * Math.cos(r.th) - r.diry * Math.sin(r.th);
@@ -416,9 +432,11 @@ import { createMapView } from './mapview.js';
     // stays where feet can stand on it. Then lift it until no end or rail is under.
     const pitch = clamp(Math.atan2(hN - hT, 2 * L), -0.6, 0.6), roll = clamp(Math.atan2(hL - hR, 2 * Wd), -0.5, 0.5); // left rail over right rail
     const tp = Math.tan(pitch) * L, tr = Math.tan(roll) * Wd;
-    const floatH = Math.max(hC, hN - tp, hT + tp, hL - tr, hR + tr) + 0.08 * big;
+    // (in the barrel the back wall is a foot away and must not count as water under a rail)
+    const tb = r.tube || 0;
+    const floatH = hC + (Math.max(hC, hN - tp, hT + tp, hL - tr, hR + tr) - hC) * (1 - tb) + 0.08 * big;
     mapView.setSurfer(sx, sy, floatH / vex, Math.atan2(hy, hx), false, clock, dt, false,
-      { along: [r.ex, r.ey], pitch, roll, bank: -r.sign * clamp(r.turnV || 0, -2.5, 2.5) * 0.1, crouch: r.inBarrel ? 1 : clamp(1.2 - r.q / Math.max(r.c, 1), 0, 0.6), wipe });
+      { along: [r.ex, r.ey], tube: tubeNow, pitch: pitch * (1 - 0.7 * tb), roll: roll * (1 - 0.7 * tb), bank: -r.sign * clamp(r.turnV || 0, -2.5, 2.5) * 0.1, crouch: r.inBarrel ? 1 : clamp(1.2 - r.q / Math.max(r.c, 1), 0, 0.6), wipe });
     mapView.render(clock);
   }
   function startRide(c, d0) {
@@ -1214,7 +1232,8 @@ import { createMapView } from './mapview.js';
       // In the water the waves are drawn as they are on a ride, with lines up the face. They
       // bend back toward whichever side the last ride peeled from, so nothing jumps at the pop-up.
       const fl = (rideCond && rideCond.peelSign) || (spot && spot.peelSign) || 1;
-      mapView.faceLines(surfView ? [-S.sample(sim.sw1.dy, me.x, me.y) * fl, S.sample(sim.sw1.dx, me.x, me.y) * fl] : null);
+      tubeNow = surfView && spot ? clamp((spot.hollow || 0) * 2, 0, 1) : 0;
+      mapView.faceLines(surfView ? [-S.sample(sim.sw1.dy, me.x, me.y) * fl, S.sample(sim.sw1.dx, me.x, me.y) * fl] : null, tubeNow);
       mapView.setSurfer(me.x, me.y, mouse.drag && mouse.drag.type === 'me' ? 0.6 : waterLift(me.x, me.y), me.heading, me.paddling, clock, dt, surfView);
       if (surfView) surfCam(dt);
       mapView.render(clock);
