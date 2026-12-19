@@ -68,7 +68,7 @@
   SPOTS.mendo = {
     shore: [[-200, 165], [-165, 160], [-140, 160], [-117, 84], [-95, 62], [-68, 36], [-36, 32], [-14, 20], [4, 34], [30, 40], [68, 46], [101, 112], [114, 166], [132, 190], [170, 200], [200, 203]].map(([x, y]) => ({ x, y, slope: 4 })),
     slope: 4, barH: 0, barD: 70, barGap: 150,
-    features: [{ type: 'bar', x: -20, y: 160, r: 45, w: 22, ang: 25, depth: 1.2 }].concat( // long and slanted, so the wave peels along it for a while
+    features: [{ type: 'bar', x: 10, y: 140, r: 60, w: 42, ang: 0, depth: 1.4 }].concat( // a broad bar across the mouth, found by searching for ride time, so the wave peels along it for a while
       [[162, 247, 9, 6, 10, 5], [135, 243, 7, 5, -20, 4], [108, 212, 8, 5, 30, 4.5], [81, 238, 6, 5, 0, 3], [84, 150, 6, 4, 20, 3], [-58, 121, 7, 5, 0, 3], [-72, 162, 8, 6, 40, 4], [-99, 140, 7, 5, -30, 3.5], [-112, 103, 6, 5, 10, 3], [-130, 198, 10, 7, 20, 5], [-155, 190, 8, 6, -10, 4]]
         .map(([x, y, r, w, ang, hgt]) => ({ type: 'rocks', x, y, r, w, ang, hgt }))),
   };
@@ -306,8 +306,11 @@
           const m0 = H > 1e-3 ? Math.min(9, (GAM * hh) / H) : 9;
           const t = tr[i], iu = clamp(i - (t > 0 ? 1 : -1), 0, NX - 1);
           const mup = M[src + i] * (1 - Math.abs(t)) + M[src + iu] * Math.abs(t);
-          // Once broken, a wave stays white unless the water gets a lot deeper again.
-          M[k] = m0 < mup ? m0 : Math.min(m0, mup + (DX / 50) * clamp(m0 / Math.max(mup, 0.05) - 1.3, 0, 1));
+          // Once broken, a wave stays white until the water gets deeper again. Then it reforms:
+          // over a bar and into the trough behind it, the whitewater backs off within a few
+          // boat lengths and the wave rolls on green to break again on the beach. Without that,
+          // a wave that touched a bar drags a thin white streak all the way to the sand.
+          M[k] = m0 < mup ? m0 : Math.min(m0, mup + (DX / 18) * clamp((m0 / Math.max(mup, 0.05) - 1.15) / 0.6, 0, 1));
         }
       }
       // A little sideways leakage. Real waves do this (diffraction), and it keeps
@@ -319,7 +322,20 @@
           continue;
         }
         const l = i > 0 && h[k - 1] > 0.05 ? Gn[i - 1] : Gn[i], r = i < NX - 1 && h[k + 1] > 0.05 ? Gn[i + 1] : Gn[i];
-        Gr[i] = Gn[i] + 0.2 * (l - 2 * Gn[i] + r);
+        Gr[i] = Gn[i] + 0.34 * (l - 2 * Gn[i] + r);
+      }
+      // Where waves that went round both sides of a bar or a rock run into each other, this
+      // one-direction-per-cell scheme funnels all of both into a line one cell wide: a wave three
+      // times too tall on a streak that breaks all the way to the beach. Real crossing waves pass
+      // through each other. So where the directions converge hard, spread the energy out again.
+      for (let pass = 0; pass < 3; pass++) {
+        for (let i = 0; i < NX; i++) Gn[i] = Gr[i];
+        for (let i = 1; i < NX - 1; i++) {
+          const k = j * NX + i;
+          if (h[k] <= 0.05 || h[k - 1] <= 0.05 || h[k + 1] <= 0.05) continue;
+          const conv = clamp((tr[i - 1] - tr[i + 1]) * 1.6 - 0.15, 0, 1);
+          if (conv > 0) Gr[i] = Gn[i] + 0.45 * conv * (Gn[i - 1] - 2 * Gn[i] + Gn[i + 1]);
+        }
       }
     }
     // The height used for drawing gets blurred a little. Shadows behind rocks have
