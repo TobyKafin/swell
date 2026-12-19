@@ -25,7 +25,7 @@ function run(cond, pilot, seed) {
 
 let failed = false;
 // seconds an autopilot ride at the best peak should last, on the real wave
-const WANT = { bigriver: [8, 90], arena: [8, 90], mendo: [10, 90], glassy: [8, 90], reef: [5, 90], cove: [6, 90], victory: [0, 6] };
+const WANT = { hare: [8, 90], bigriver: [8, 90], arena: [8, 90], mendo: [10, 90], glassy: [8, 90], reef: [5, 90], cove: [6, 90], victory: [0, 6] };
 for (const [name, inp] of Object.entries(S.PRESETS)) {
   const t0 = Date.now();
   const sim = S.buildSim(inp);

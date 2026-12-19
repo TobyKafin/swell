@@ -34,10 +34,14 @@ import { createMapView } from './mapview.js';
 
   // ---- Inputs ----------------------------------------------------------------
   const clone = (o) => JSON.parse(JSON.stringify(o));
-  let inputs = clone(S.PRESETS.mendo);
+  let inputs = clone(S.PRESETS.hare);
   try {
     const saved = JSON.parse(window.localStorage.getItem('swell.inputs') || 'null');
-    if (saved && Array.isArray(saved.shore) && saved.shore.length >= 3 && typeof saved.shore[0] === 'object' && Array.isArray(saved.features)) inputs = Object.assign(inputs, saved);
+    if (saved && Array.isArray(saved.shore) && saved.shore.length >= 3 && typeof saved.shore[0] === 'object' && Array.isArray(saved.features)) {
+      // a saved coast is whole: it must not pick up the default coast's creek, sand flat or camera
+      for (const k of ['river', 'flat', 'bridge', 'pier', 'view', 'home', 'deepEdge']) if (!(k in saved)) delete inputs[k];
+      inputs = Object.assign(inputs, saved);
+    }
   } catch (e) { /* no saved coast. fine. */ }
   if (params.get('preset') && S.PRESETS[params.get('preset')]) inputs = clone(S.PRESETS[params.get('preset')]);
   if (params.get('inputs')) Object.assign(inputs, JSON.parse(params.get('inputs'))); // debug: override anything, as JSON

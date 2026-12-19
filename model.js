@@ -61,7 +61,28 @@
     reef: { shore: pts(flat(55), 3), slope: 3, barH: 0.3, barD: 60, barGap: 200, features: [{ type: 'reef', x: 10, y: 165, r: 50, w: 50, ang: 0, depth: 0.9 }] },
     cove: { shore: pts([165, 130, 92, 70, 60, 56, 60, 70, 92, 130, 165], 3.5), slope: 3.5, barH: 0.8, barD: 60, barGap: 170, features: [] },
   };
-  // Hare Creek Beach, Fort Bragg, traced off a map at about 80% scale and turned so the sea
+  // Hare Creek Beach, Fort Bragg, traced off a satellite picture (0.53 m to the pixel by its
+  // scale bar) at about 68% scale, west up the grid and +x north. From picture pixels:
+  // x = 10 + 0.36 * (800 - py), y = 120 + 0.36 * (1300 - px). It sits well up the grid so there
+  // is room behind the beach for what makes the place: a deep pocket of sand in two lobes
+  // running back into a wooded gulch, and the creek coming down the south side of it under the
+  // bluff to reach the sea at the south end of the beach. The cove is a funnel: a north side
+  // that runs nearly straight out west and a south side that angles away south-west, both rock,
+  // with the sea breaking white on rocks off both heads. The bar was found by search.
+  SPOTS.hare = {
+    shore: [[-200, 290], [-170, 282], [-134, 271], [-109, 253], [-91, 228], [-80, 192], [-62, 163], [-55, 138], [-48, 113], [-26, 109], [10, 113], [46, 124], [60, 131], [64, 156], [75, 192], [82, 228], [96, 271], [136, 286], [179, 289], [200, 292]]
+      .map(([x, y]) => ({ x, y, slope: x < -50 || x > 62 ? 9 : 4, cliff: x < -50 || x > 62 })), // rock walls with deep water under them: the only sand is the beach at the back
+    slope: 4, barH: 0, barD: 70, barGap: 150,
+    flat: { poly: [[64, 131], [53, 77], [33, 48], [50, -24], [28, -56], [6, -53], [-19, -38], [-1, -2], [-4, 12], [-22, 26], [-55, 66], [-50, 113], [-26, 109], [10, 113], [46, 124]] },
+    river: { pts: [[30, -70, 3.5, 0.6], [21, -56, 3.5, 0.6], [-1, -24, 3.5, 0.6], [-12, 6, 3.5, 0.6], [-20, 30, 3.5, 0.5], [-38, 44, 3.5, 0.5], [-42, 66, 3.5, 0.5], [-50, 84, 3.5, 0.5], [-41, 102, 4, 0.5], [-36, 124, 6, 0.5]], flow: 0.35 }, // a creek, not a river: ankle to knee deep
+    view: { px: 5, py: -95, ph: 105, tilt: 22, yaw: 0, follow: false },
+    deepEdge: true,
+    home: { x: 5, y: 195, r: 45 },
+    features: [{ type: 'bar', x: 20, y: 180, r: 45, w: 34, ang: 20, depth: 1.4 }].concat(
+      [[70, 172, 5, 4, 10, 2.5], [86, 214, 6, 5, -20, 3], [104, 284, 8, 5, 30, 4.5], [150, 298, 7, 5, 0, 4], [-68, 172, 6, 5, 0, 3], [-86, 206, 7, 5, 40, 3.5], [-100, 242, 8, 6, -30, 4], [-124, 272, 7, 5, 10, 3.5], [-152, 290, 9, 6, 20, 5], [-184, 300, 8, 6, -10, 4], [-70, 148, 4, 3, 30, 1.8]]
+        .map(([x, y, r, w, ang, hgt]) => ({ type: 'rocks', x, y, r, w, ang, hgt }))),
+  };
+  // A Mendocino pocket beach. This was the first drawing of Hare Creek, traced off a map at about 80% scale and turned so the sea
   // (west) is up the grid; +x is north. A long north head, a shorter south one, a pocket of sand
   // at the back with the creek coming out at its south end, rocks scattered off both heads and
   // through the south half of the cove, and a sand bar off the beach where the wave is.
@@ -117,6 +138,7 @@
   };
   const CALM = { swell2Ft: 0, period2: 8, dir2Deg: -25, group: 0.7 };
   const PRESETS = {
+    hare: Object.assign({}, SPOTS.hare, CALM, { swellFt: 3.5, period: 14, dirDeg: -14, windKt: 4, windDeg: 0, tide: -0.2, fog: 0.7 }),
     mendo: Object.assign({}, SPOTS.mendo, CALM, { swellFt: 4.5, period: 14, dirDeg: -14, windKt: 4, windDeg: 0, tide: -0.2, fog: 0.7 }),
     glassy: Object.assign({}, SPOTS.point, CALM, { swellFt: 4, period: 14, dirDeg: 15, windKt: 3, windDeg: 0, tide: 0 }),
     reef: Object.assign({}, SPOTS.reef, CALM, { swellFt: 5, period: 16, dirDeg: 5, windKt: 10, windDeg: 0, tide: -0.4 }),
