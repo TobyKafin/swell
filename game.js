@@ -399,7 +399,7 @@ import { createMapView } from './mapview.js';
     const pitch = Math.atan2(wet(sx + ux * 0.9, sy + uy * 0.9) - wet(sx - ux * 0.9, sy - uy * 0.9), 1.8);
     const roll = Math.atan2(wet(sx - uy * 0.5, sy + ux * 0.5) - wet(sx + uy * 0.5, sy - ux * 0.5), 1.0); // left rail over right rail
     mapView.setSurfer(sx, sy, wet(sx, sy) / vex, Math.atan2(hy, hx), false, clock, dt, false,
-      { pitch: clamp(pitch, -1, 1), roll: clamp(roll, -1, 1), bank: -r.sign * clamp(r.turnV || 0, -2.5, 2.5) * 0.1, crouch: r.inBarrel ? 1 : clamp(1.2 - r.q / Math.max(r.c, 1), 0, 0.6), wipe });
+      { along: [r.ex, r.ey], pitch: clamp(pitch, -1, 1), roll: clamp(roll, -1, 1), bank: -r.sign * clamp(r.turnV || 0, -2.5, 2.5) * 0.1, crouch: r.inBarrel ? 1 : clamp(1.2 - r.q / Math.max(r.c, 1), 0, 0.6), wipe });
     mapView.render(clock);
   }
   function startRide(c, d0) {

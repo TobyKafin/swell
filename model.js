@@ -613,7 +613,9 @@
     let u = r.y / Y;
     const S = slopeAt(r, d, u);
     const drag = r.k * (inp.stall ? 4 : 1);
-    r.q += (-G * S * Math.sin(r.th) - drag * r.q * r.q) * dt;
+    // On the real wave, speed builds and bleeds at half the rate: same top speed for the same
+    // line, but you feel it come on instead of being fired out of a gun.
+    r.q += (-G * S * Math.sin(r.th) - drag * r.q * r.q) * dt * (r.world ? 0.5 : 1);
     r.q = Math.max(r.q, 0.3);
 
     const vs = r.q * Math.cos(r.th);

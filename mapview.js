@@ -137,7 +137,7 @@ void main() {
 
 const WATER_FRAG = COMMON + /* glsl */ `
 uniform float uWind, uChop, uLine, uRide;
-uniform vec2 uWindDir, uFog;
+uniform vec2 uWindDir, uFog, uRideE;
 uniform vec3 uSky, uSun;
 varying vec2 vW;
 varying vec3 vPos;
@@ -189,11 +189,11 @@ void main() {
   float u = clamp((q.loc + fw + 0.1) / fw, 0.0, 1.0); // 0 at the foot of the face, 1 at the lip
   float t = smoothstep(0.55, 1.0, q.brk);         // 0 out on the shoulder, 1 where it is breaking
   float su = u * 3.0 - t * t * 1.6 + (sk > 0.0 ? 0.2 * (fbm(w * 0.04) - 0.5) : 0.0);
-  // Riding, the pretty sweep of those lines lies about the shape of the wave. So up close the
-  // bands are cut by height instead, like the lines on a hiking map: each is the same step up
-  // the face, so where they crowd together the wave is steep and where they spread it is not.
-  // The face also darkens toward the top, so the lip end and the foot end never look alike.
-  if (uRide > 0.5) su = vPos.y / 0.34;
+  // Riding, the lines run up the face instead of along it, the way water is drawn up a wave:
+  // each starts at the foot and climbs to the lip, bending back toward the curl as it goes.
+  // So each line is a slice through the wave and shows its shape, steep where the line stands
+  // up and gentle where it lies down, and they stream past as you travel.
+  if (uRide > 0.5) su = (dot(w, uRideE) + 3.2 * u * u) / 1.7;
   float fs = abs(fract(su) - 0.5) * 2.0; // 0 on a line, 1 in the middle of a band
   vec3 faceC = mix(vec3(0.20, 0.60, 0.78), vec3(0.50, 0.84, 0.90), step(0.5, fract(su * 0.5)));
   faceC = mix(faceC, vec3(0.78, 0.94, 0.95), cut(0.82, u) * (1.0 - t) * (1.0 - uRide)); // light catches the top of the shoulder
@@ -481,7 +481,7 @@ export function createMapView(canvas) {
     tA: { value: tA }, tB: { value: tB }, uGrid: { value: new THREE.Vector3(X0, LX, LY) },
     uOut1: { value: new THREE.Vector2() }, uOut2: { value: new THREE.Vector2() }, uCell: { value: new THREE.Vector3(1 / NX, 1 / NY, S.GRID.DX) },
     uTime: { value: 0 }, uW1: { value: 1 }, uW2: { value: 1 }, uHas2: { value: 0 }, uGrp: { value: 0 }, uN1: { value: 8 },
-    uWind: { value: 0 }, uChop: { value: 0 }, uLine: { value: 1 }, uRide: { value: 0 }, uWindDir: { value: new THREE.Vector2(0, 1) },
+    uWind: { value: 0 }, uChop: { value: 0 }, uLine: { value: 1 }, uRide: { value: 0 }, uRideE: { value: new THREE.Vector2(1, 0) }, uWindDir: { value: new THREE.Vector2(0, 1) },
     uVex: { value: BIG }, uVexLand: { value: 1 }, uClear: { value: 1 }, uFogK: { value: 0 }, uFog: { value: new THREE.Vector2(700, 3200) },
     uSky: { value: new THREE.Color() }, uSun: { value: new THREE.Vector3(-0.5, 0.78, 0.38).normalize() },
   };
@@ -914,6 +914,7 @@ export function createMapView(canvas) {
   function setSurfer(x, y, lift, heading, paddling, t, dt, prone, riding) {
     pose += ((paddling || prone ? 1 : 0) - pose) * Math.min(1, dt * 5);
     stand += ((riding ? 1 : 0) - stand) * Math.min(1, dt * 9);
+    if (riding && riding.along) U.uRideE.value.set(riding.along[0], riding.along[1]);
     U.uRide.value = riding ? 1 : 0; // the sea paints its faces to be read, not admired, while someone is on one
     stroke += ((paddling ? 1 : 0) - stroke) * Math.min(1, dt * 8);
     let d = heading - face;
