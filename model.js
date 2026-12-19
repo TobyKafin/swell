@@ -98,11 +98,11 @@
   // river's current runs out through the lineup: slack near the top of the tide, strong as it
   // drops, and the harder it runs the steeper it stands the waves up. The bar was found by search.
   SPOTS.bigriver = {
-    // (the south cliff leans a little more than the real one, which runs almost straight up this
-    // grid: a shoreline here is one y for each x, and a dead vertical one cannot be drawn. It
-    // goes up in coves and points, and the water is deep at its foot.)
-    shore: [[-200, 352], [-176, 346], [-168, 322], [-156, 312], [-150, 288], [-136, 280], [-131, 256], [-118, 247], [-113, 222], [-101, 214], [-97, 188], [-87, 180], [-83, 152], [-76, 142], [-73, 118], [-62, 106], [-40, 106], [-10, 109], [30, 111], [62, 111], [90, 120], [112, 126], [124, 140], [146, 146], [158, 162], [180, 168], [200, 186]]
-      .map(([x, y]) => ({ x, y, slope: x < -74 ? 8 : x > 100 ? 5 : 2.8 })),
+    // (The south cliff runs due south from the river mouth, which on this turned grid is up and
+    // to the left at about 35 degrees. It goes in coves and points, rock straight out of deep
+    // water with no beach at its foot.)
+    shore: [[-200, 334], [-186, 312], [-178, 290], [-161, 277], [-153, 252], [-135, 240], [-127, 214], [-109, 203], [-101, 178], [-87, 167], [-81, 146], [-75, 120], [-62, 106], [-40, 106], [-10, 109], [30, 111], [62, 111], [90, 120], [112, 126], [124, 140], [146, 146], [158, 162], [180, 168], [200, 186]]
+      .map(([x, y]) => ({ x, y, slope: x < -74 ? 8 : x > 100 ? 5 : 2.8, cliff: x < -74 })), // no beach on the south side: the swell breaks on the rock
     slope: 2.8, barH: 0.4, barD: 60, barGap: 170,
     flat: { poly: [[72, 114], [42, 62], [8, 18], [-36, 8], [-90, 2], [-205, -6], [-205, 44], [-150, 50], [-120, 64], [-92, 84], [-76, 104], [-60, 114]] }, // the wedge of sand, and the strip of it that runs back up the river's north bank: you can walk from the surf a long way inland on sand
     river: { pts: [[-215, 36, 17, 2.6], [-150, 42, 16, 2.4], [-112, 60, 15, 2.1], [-78, 82, 13, 1.8], [-58, 104, 12, 1.6], [-50, 126, 13, 1.6], [-46, 150, 15, 1.6]], flow: 0.9 },
@@ -110,7 +110,7 @@
     view: { px: -10, py: -215, ph: 175, tilt: 31, yaw: -6, follow: false }, // where the camera stands for this coast: back and to the right, so the bridge, the river and the surf are all in it
     home: { x: -30, y: 222, r: 45 },
     features: [{ type: 'bar', x: 0, y: 195, r: 65, w: 45, ang: 15, depth: 1.7 }].concat( // the river's bar, fanned out off the mouth
-      [[-86, 206, 7, 5, 20, 3.5], [-104, 244, 6, 5, -10, 3], [-112, 278, 9, 6, 30, 5], [-92, 296, 6, 4, 60, 3.5], [-138, 310, 8, 6, 10, 4], [-70, 160, 5, 4, 0, 2], [116, 148, 6, 4, 10, 2.5], [150, 172, 7, 5, 30, 3], [184, 196, 8, 6, -20, 4]]
+      [[-78, 186, 6, 5, 20, 3], [-96, 226, 7, 5, -10, 3.5], [-118, 252, 6, 4, 30, 3], [-140, 288, 9, 6, 30, 5], [-112, 300, 6, 4, 60, 3.5], [-166, 318, 7, 5, 10, 4], [-70, 152, 5, 4, 0, 2], [-88, 196, 4, 3, 40, 1.8], [-122, 236, 4, 3, 0, 2], [116, 148, 6, 4, 10, 2.5], [150, 172, 7, 5, 30, 3], [184, 196, 8, 6, -20, 4]]
         .map(([x, y, r, w, ang, hgt]) => ({ type: 'rocks', x, y, r, w, ang, hgt }))),
   };
   const CALM = { swell2Ft: 0, period2: 8, dir2Deg: -25, group: 0.7 };
@@ -151,6 +151,18 @@
     const t = (x - sh[i].x) / Math.max(1e-6, sh[i + 1].x - sh[i].x);
     const u = t * t * (3 - 2 * t);
     return sh[i].slope * (1 - u) + sh[i + 1].slope * u;
+  }
+
+  // Is this stretch of shore a cliff standing in the sea (1) or a beach (0)? A shore point with
+  // `cliff: true` has no sand at its foot: the rock goes straight up out of the water.
+  function shoreCliff(sh, x) {
+    const n = sh.length, c = (p) => (p.cliff ? 1 : 0);
+    if (x <= sh[0].x) return c(sh[0]);
+    if (x >= sh[n - 1].x) return c(sh[n - 1]);
+    let i = 0;
+    while (i < n - 2 && x > sh[i + 1].x) i++;
+    const t = (x - sh[i].x) / Math.max(1e-6, sh[i + 1].x - sh[i].x);
+    return c(sh[i]) * (1 - t) + c(sh[i + 1]) * t;
   }
 
   // A river: `inputs.river = { pts: [[x, y, halfWidth, depth], ...], flow }`, listed from inland
@@ -231,11 +243,12 @@
     const { NX, NY, DX, X0 } = GRID;
     const h = new Float32Array(NX * NY), reef = new Float32Array(NX * NY), rock = new Float32Array(NX * NY);
     let calm = null; // 1 up a river, where the sea's waves have no business
-    const sy = new Float32Array(NX), ss = new Float32Array(NX);
+    const sy = new Float32Array(NX), ss = new Float32Array(NX), sc = new Float32Array(NX);
     for (let i = 0; i < NX; i++) {
       const x = X0 + (i + 0.5) * DX;
       sy[i] = shoreY(inp.shore, x);
       ss[i] = shoreSlope(inp.shore, x) / 100;
+      sc[i] = shoreCliff(inp.shore, x);
     }
     const feats = (inp.features || []).map((f) => {
       const a = ((f.ang || 0) * Math.PI) / 180;
@@ -284,7 +297,7 @@
             hh = Math.max(hh, Math.min(0.4, slope * d));
           }
         } else {
-          hh = Math.max(-5, 0.07 * d);
+          hh = Math.max(-5, (0.07 + 0.6 * sc[bk]) * d); // a beach climbs twenty meters of sand to its bluff; a sea cliff is rock within three
           // A sand flat: inside the polygon flat.poly the beach runs back level instead of
           // climbing into a bluff after twenty meters. River mouths have them.
           if (inp.flat) {
@@ -1122,7 +1135,7 @@
   }
 
   return {
-    G, FT, GAM, GRID, SPOTS, PRESETS, FEATURE_DEFAULTS, clamp, sizeName, windName, shoreY, shoreSlope, buildSim, sample, setMult, waveAt,
+    G, FT, GAM, GRID, SPOTS, PRESETS, FEATURE_DEFAULTS, clamp, sizeName, windName, shoreY, shoreSlope, shoreCliff, buildSim, sample, setMult, waveAt,
     currentAt, riverAt, rideCondAt, hollowOf, crestBrk, lipTurn, bestSpot, trialRides, sitSpot, autopilot, report, faceLen, slopeAt, createRide, stepRide, popUp, PADDLE_MAX, createRideWorld, stepRideWorld, crestSnap,
   };
 });

@@ -801,7 +801,7 @@ import { createMapView } from './mapview.js';
     let i = 0;
     while (i < sh.length - 1 && sh[i + 1].x < wx) i++;
     if (wx - sh[i].x < 8 || sh[i + 1].x - wx < 8) return;
-    sh.splice(i + 1, 0, { x: Math.round(wx), y: Math.round(S.shoreY(sh, wx)), slope: Math.round(S.shoreSlope(sh, wx) * 4) / 4 });
+    sh.splice(i + 1, 0, Object.assign({ x: Math.round(wx), y: Math.round(S.shoreY(sh, wx)), slope: Math.round(S.shoreSlope(sh, wx) * 4) / 4 }, sh[i].cliff && sh[i + 1].cliff ? { cliff: true } : {})); // a point added on a sea cliff is cliff too
     sel = { type: 'shore', i: i + 1 };
     dirty = true;
     renderInspector();
