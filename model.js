@@ -98,15 +98,19 @@
   // river's current runs out through the lineup: slack near the top of the tide, strong as it
   // drops, and the harder it runs the steeper it stands the waves up. The bar was found by search.
   SPOTS.bigriver = {
-    shore: [[-200, 345], [-104, 340], [-96, 286], [-88, 236], [-82, 190], [-78, 150], [-74, 118], [-62, 106], [-40, 106], [-10, 109], [30, 111], [62, 111], [90, 120], [122, 135], [150, 152], [175, 170], [200, 186]].map(([x, y]) => ({ x, y, slope: 2.8 })),
+    // (the south cliff leans a little more than the real one, which runs almost straight up this
+    // grid: a shoreline here is one y for each x, and a dead vertical one cannot be drawn. It
+    // goes up in coves and points, and the water is deep at its foot.)
+    shore: [[-200, 352], [-176, 346], [-168, 322], [-156, 312], [-150, 288], [-136, 280], [-131, 256], [-118, 247], [-113, 222], [-101, 214], [-97, 188], [-87, 180], [-83, 152], [-76, 142], [-73, 118], [-62, 106], [-40, 106], [-10, 109], [30, 111], [62, 111], [90, 120], [112, 126], [124, 140], [146, 146], [158, 162], [180, 168], [200, 186]]
+      .map(([x, y]) => ({ x, y, slope: x < -74 ? 8 : x > 100 ? 5 : 2.8 })),
     slope: 2.8, barH: 0.4, barD: 60, barGap: 170,
     flat: { poly: [[72, 114], [42, 62], [8, 18], [-36, 8], [-90, 2], [-205, -6], [-205, 44], [-150, 50], [-120, 64], [-92, 84], [-76, 104], [-60, 114]] }, // the wedge of sand, and the strip of it that runs back up the river's north bank: you can walk from the surf a long way inland on sand
     river: { pts: [[-215, 36, 17, 2.6], [-150, 42, 16, 2.4], [-112, 60, 15, 2.1], [-78, 82, 13, 1.8], [-58, 104, 12, 1.6], [-50, 126, 13, 1.6], [-46, 150, 15, 1.6]], flow: 0.9 },
-    bridge: { x0: -150, y0: 62, x1: -66, y1: -52, h: 13 },
+    bridge: { x0: -154, y0: 68, x1: -66, y1: -52, h: 17 },
     view: { px: -10, py: -215, ph: 175, tilt: 31, yaw: -6, follow: false }, // where the camera stands for this coast: back and to the right, so the bridge, the river and the surf are all in it
     home: { x: -30, y: 222, r: 45 },
     features: [{ type: 'bar', x: 0, y: 195, r: 65, w: 45, ang: 15, depth: 1.7 }].concat( // the river's bar, fanned out off the mouth
-      [[-72, 212, 7, 5, 20, 3.5], [-66, 262, 8, 6, -10, 4.5], [-84, 300, 9, 6, 30, 5], [-68, 166, 5, 4, 0, 2], [112, 150, 6, 4, 10, 2.5], [150, 176, 7, 5, 30, 3], [180, 200, 8, 6, -20, 4]]
+      [[-86, 206, 7, 5, 20, 3.5], [-104, 244, 6, 5, -10, 3], [-112, 278, 9, 6, 30, 5], [-92, 296, 6, 4, 60, 3.5], [-138, 310, 8, 6, 10, 4], [-70, 160, 5, 4, 0, 2], [116, 148, 6, 4, 10, 2.5], [150, 172, 7, 5, 30, 3], [184, 196, 8, 6, -20, 4]]
         .map(([x, y, r, w, ang, hgt]) => ({ type: 'rocks', x, y, r, w, ang, hgt }))),
   };
   const CALM = { swell2Ft: 0, period2: 8, dir2Deg: -25, group: 0.7 };
@@ -226,6 +230,7 @@
   function buildDepth(inp) {
     const { NX, NY, DX, X0 } = GRID;
     const h = new Float32Array(NX * NY), reef = new Float32Array(NX * NY), rock = new Float32Array(NX * NY);
+    let calm = null; // 1 up a river, where the sea's waves have no business
     const sy = new Float32Array(NX), ss = new Float32Array(NX);
     for (let i = 0; i < NX; i++) {
       const x = X0 + (i + 0.5) * DX;
@@ -292,6 +297,7 @@
           if (q.out <= 0 || hh > 0) {
             const a = q.dr / q.hw, fade = Math.exp(-q.out / 60); // past the mouth the channel shoals away
             if (a < 1) hh = Math.max(hh, q.depth * (1 - a * a) * fade + (q.out > 0 ? 0 : 0.06));
+            if (a < 1.3 && d < 0) (calm = calm || new Float32Array(NX * NY))[k0] = sstep(4, 30, -d);
             else if (hh < 0 && q.out <= 0) hh = Math.max(hh, -0.25 - 0.13 * (q.dr - q.hw)); // a sloping bank
           }
         }
@@ -322,7 +328,7 @@
         h[k0] = hh > 0 ? hh + inp.tide * 0.9 * clamp(hh / 2, 0, 1) : hh;
       }
     }
-    return { h, reef, rock };
+    return { h, reef, rock, calm };
   }
 
   // One swell train over the depth grid.
@@ -512,10 +518,21 @@
   }
 
   function buildSim(inp) {
-    const { h, reef, rock } = buildDepth(inp);
+    const { h, reef, rock, calm } = buildDepth(inp);
     const cur = buildCurrent(inp, h);
     const sw1 = solveSwell(h, inp.period, inp.swellFt, inp.dirDeg, true, cur);
     const sw2 = inp.swell2Ft > 0.05 ? solveSwell(h, inp.period2, inp.swell2Ft, inp.dir2Deg, false, cur) : null;
+    // A swell does not march up a river. The solver would send a line of whitewater all the way
+    // to the bridge, so up the river the waves are faded out to a ripple.
+    if (calm)
+      for (const sw of [sw1, sw2])
+        if (sw)
+          for (let k = 0; k < calm.length; k++) {
+            if (!calm[k]) continue;
+            sw.Hs[k] *= 1 - 0.92 * calm[k];
+            sw.HsShow[k] *= 1 - 0.92 * calm[k];
+            if (sw.M) sw.M[k] += (9 - sw.M[k]) * calm[k];
+          }
     const offshore = Math.cos((inp.windDeg * Math.PI) / 180); // 1 offshore, -1 onshore
     const wn = clamp(inp.windKt / 30, 0, 1);
     const chop = clamp(wn * (0.12 + (0.88 * (1 - offshore)) / 2) + (sw2 ? 0.04 * inp.swell2Ft : 0), 0, 1);

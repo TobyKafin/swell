@@ -996,7 +996,7 @@ export function createMapView(canvas) {
     bridge.traverse((o) => o.isMesh && o.geometry.dispose());
     bridge.clear();
     if (!b) return;
-    const len = Math.hypot(b.x1 - b.x0, b.y1 - b.y0), wide = 8, run = 40; // run: how far the road carries on into the bluff at each end
+    const len = Math.hypot(b.x1 - b.x0, b.y1 - b.y0), wide = 8, run = 14; // run: how far the road carries on past each end, onto the bluff
     const conc = mat(0xcfc8b6), shade = mat(0x9c988c), rail = mat(0xe6e0d0), road = mat(0x4b4f55), paint = mat(0xe9c85a);
     part(new THREE.BoxGeometry(len + 2 * run, 0.7, wide), conc, bridge, len / 2, b.h, 0); // the deck
     part(new THREE.BoxGeometry(len + 2 * run, 0.1, wide - 2.2), road, bridge, len / 2, b.h + 0.4, 0); // the road on it
