@@ -119,8 +119,8 @@ void main() {
   vec2 dir = length(g) > 1e-5 && length(g) < 1.2 * uCell.z ? normalize(g) : vec2(0.0, -1.0);
   // A wave about to break stands up and throws its lip ahead of itself. A sheet of
   // heights cannot overhang, so the top of the crest is slid shoreward instead.
-  float pitch = smoothstep(0.72, 1.0, q.brk) * (1.0 - smoothstep(1.02, 1.3, q.brk)) * smoothstep(0.4, 1.0, q.h);
-  float y = q.eta * (1.0 + 0.55 * pitch);
+  float pitch = smoothstep(0.62, 0.98, q.brk) * (1.0 - smoothstep(1.02, 1.3, q.brk)) * smoothstep(0.4, 1.0, q.h);
+  float y = q.eta * (1.0 + 0.9 * pitch); // and taller than life, as cartoons are
   float lip = pitch * q.crest * q.crest * q.m * q.Hs * 3.4;
   // broken water is a heap of lumps, tallest right where it lands
   float band = smoothstep(-0.65, -0.3, q.loc) * (1.0 - smoothstep(0.3, 2.2, q.loc));
@@ -169,21 +169,34 @@ void main() {
   float back = cut(0.12, q.loc) * (1.0 - cut(1.3, q.loc));
   col = mix(col, col * 1.22 + 0.04, front * size * 0.8);
   col = mix(col, col * 0.80, back * size * 0.9);
-  // A wave standing up to break gets the sign painter's treatment: the face in curved
-  // stripes of blue that follow the crest, ink between them, and a heavy ink line under the lip.
-  float sk = smoothstep(0.6, 0.95, q.brk) * size;
+  // A wave standing up to break is drawn like a cartoon: flat blue bands down the face
+  // with black lines between them, a white lip outlined in black, and a black line at its foot.
+  // Toward the curl the lines sweep up and over into the lip, and right at the curl sits
+  // the eye of the barrel: a dark almond ringed in black.
+  const vec3 BLACK = vec3(0.04, 0.06, 0.09);
+  float sk = smoothstep(0.6, 0.9, q.brk) * size;
   float u = clamp((q.loc + 1.2) / 1.1, 0.0, 1.0); // 0 at the foot of the face, 1 at the lip
-  float su = u * 3.0 + 0.3 * (fbm(w * 0.04) - 0.5);
-  float stripe = cut(0.5, abs(fract(su) - 0.5) * 2.0);
-  vec3 faceA = vec3(0.55, 0.86, 0.90), faceB = vec3(0.16, 0.56, 0.74);
-  vec3 faceC = mix(faceB, faceA, stripe);
-  faceC = mix(faceC, vec3(0.05, 0.22, 0.38), (1.0 - cut(0.16, abs(fract(su) - 0.5) * 2.0)) * 0.75);
-  col = mix(col, faceC, front * sk * cut(0.04, u));
+  float t = smoothstep(0.78, 1.0, q.brk);         // 0 out on the shoulder, 1 where it is breaking
+  float su = u * 3.0 - t * t * 1.6 + 0.2 * (fbm(w * 0.04) - 0.5);
+  float fs = abs(fract(su) - 0.5) * 2.0; // 0 on a line, 1 in the middle of a band
+  vec3 faceC = mix(vec3(0.20, 0.60, 0.78), vec3(0.50, 0.84, 0.90), step(0.5, fract(su * 0.5)));
+  faceC = mix(faceC, vec3(0.78, 0.94, 0.95), cut(0.82, u) * (1.0 - t)); // light catches the top of the shoulder
+  faceC = mix(BLACK, faceC, cut(0.13, fs));
+  // the eye
+  vec2 ev = vec2((t - 0.9) / 0.11, (u - 0.5) / 0.4);
+  float e = dot(ev, ev);
+  vec3 eye = mix(vec3(0.03, 0.14, 0.26), vec3(0.08, 0.30, 0.46), cut(0.5, fract(sqrt(e) * 2.5)));
+  eye = mix(BLACK, eye, cut(0.14, abs(fract(sqrt(e) * 2.5) - 0.5) * 2.0));
+  faceC = mix(faceC, eye, 1.0 - cut(0.8, e));
+  faceC = mix(faceC, BLACK, (1.0 - cut(1.0, e)) * cut(0.8, e));
+  float onFace = front * sk * cut(0.03, u);
+  col = mix(col, faceC, onFace);
   float line = cut(-0.13, q.loc) * (1.0 - cut(0.13, q.loc));
-  col = mix(col, vec3(0.84, 0.96, 0.92), line * size * 0.9);
-  col = mix(col, vec3(1.0, 0.99, 0.95), cut(-0.2, q.loc) * (1.0 - cut(0.16, q.loc)) * sk); // the lip itself, white
-  col = mix(col, vec3(0.05, 0.16, 0.26), cut(0.16, q.loc) * (1.0 - cut(0.30, q.loc)) * sk * 0.85); // ink behind it
-  col = mix(col, vec3(0.05, 0.16, 0.26), cut(-1.3, q.loc) * (1.0 - cut(-1.2, q.loc)) * sk * 0.6); // and at the foot
+  col = mix(col, vec3(0.84, 0.96, 0.92), line * size * 0.9 * (1.0 - sk));
+  col = mix(col, vec3(1.0, 0.99, 0.95), cut(-0.2, q.loc) * (1.0 - cut(0.18, q.loc)) * sk); // the lip itself, white
+  col = mix(col, BLACK, cut(-0.26, q.loc) * (1.0 - cut(-0.2, q.loc)) * sk);  // black under the lip
+  col = mix(col, BLACK, cut(0.18, q.loc) * (1.0 - cut(0.27, q.loc)) * sk);   // black over it
+  col = mix(col, BLACK, cut(-1.26, q.loc) * (1.0 - cut(-1.18, q.loc)) * sk); // black at the foot
 
   // wind: on a blown-out day, little white dabs all over the place
   float caps = cut(0.80 - 0.12 * uChop, fbm(w * 0.22 - uWindDir * uTime * 0.9) * (0.75 + 0.5 * vnoise(w * 1.3)));
@@ -199,7 +212,7 @@ void main() {
   float foamV = q.broken * band * (0.5 + 0.5 * fn + 0.35 * (1.0 - bl0));
   float laceV = (1.0 - smoothstep(0.45, 1.5, q.M)) * (0.9 * fbm(w * 0.11 - vec2(0.0, uTime * 0.04)) + 0.1 * (1.0 - blobs(w * 0.14 + 5.0))) * step(0.02, q.h) * 0.95;
   foamV = max(max(foamV, laceV), caps * 0.7);
-  col = mix(col, vec3(0.05, 0.16, 0.26), cut(0.40, foamV) * 0.8);
+  col = mix(col, vec3(0.04, 0.06, 0.09), cut(0.40, foamV) * 0.9);
   col = mix(col, vec3(0.74, 0.90, 0.94), cut(0.455, foamV));
   col = mix(col, vec3(1.0, 0.99, 0.95), cut(0.56, foamV));
   // creases between the lobes of a fresh pile
