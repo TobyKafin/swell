@@ -1172,7 +1172,7 @@ export function createMapView(canvas) {
   function resize(w, h) {
     vw = w;
     vh = h;
-    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1) * resScale);
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -1200,11 +1200,49 @@ export function createMapView(canvas) {
   const LAYERS = { ground: [ground], crest: [crest], water: [water], lips: [lips], trees, sky: [sky] };
   for (const k of hidden) for (const o of LAYERS[k] || []) o.visible = false;
   window.__layers = LAYERS; // so the console can switch them while timing frames
+  // Some views cost the graphics chip far more than others: looking straight down on the land
+  // shades cliff and grass on every pixel, and a laptop on battery has half a chip. So the chip
+  // is asked how long each frame took it (a timer query), and the picture is drawn with fewer
+  // pixels when that runs long, and with more again when there is time to spare. Without the
+  // timer (headless Chrome, some browsers) nothing changes and the picture stays full size.
+  const gl = renderer.getContext();
+  const timerExt = gl.createQuery ? gl.getExtension('EXT_disjoint_timer_query_webgl2') : null;
+  let resScale = 1, gpuMs = 0, gpuN = 0, waiting = [];
+  function adaptRes() {
+    for (let i = waiting.length - 1; i >= 0; i--) {
+      const q = waiting[i];
+      if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) continue;
+      if (!gl.getParameter(timerExt.GPU_DISJOINT_EXT)) {
+        const ms = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6;
+        gpuMs = gpuN ? gpuMs + (ms - gpuMs) * 0.2 : ms;
+        gpuN++;
+      }
+      gl.deleteQuery(q);
+      waiting.splice(i, 1);
+    }
+    if (gpuN < 12) return; // let the average settle after every change
+    let next = resScale;
+    if (gpuMs > 14) next = Math.max(0.5, resScale * Math.max(0.6, Math.sqrt(11.5 / gpuMs)));
+    else if (gpuMs < 7.5 && resScale < 1) next = Math.min(1, resScale * 1.15);
+    if (next === resScale) return;
+    resScale = next;
+    gpuN = 0;
+    resize(vw, vh);
+  }
   function render(time) {
     U.uTime.value = time;
     if (lips.visible) updateLips(time);
     sky.position.copy(camera.position);
+    if (!timerExt) return renderer.render(scene, camera);
+    adaptRes();
+    const q = waiting.length < 4 ? gl.createQuery() : null;
+    if (q) gl.beginQuery(timerExt.TIME_ELAPSED_EXT, q);
     renderer.render(scene, camera);
+    if (q) {
+      gl.endQuery(timerExt.TIME_ELAPSED_EXT);
+      waiting.push(q);
+    }
+    window.__res = { scale: resScale, gpuMs };
   }
 
   // world (x, y) at sea level to canvas pixels, and back
