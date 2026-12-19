@@ -6,7 +6,7 @@
 // World: x along the beach, y out to sea. In three.js that is (x, height, -y), so
 // the camera sits over the land and looks out to sea.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Zoomed out, the surfer and the height of the waves are both drawn this many times
 // life size, or you would not see either. Same factor for both, so a wave is the
@@ -487,7 +487,9 @@ export function createMapView(canvas) {
   const ground = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: U, vertexShader: GROUND_VERT, fragmentShader: GROUND_FRAG, side: THREE.DoubleSide }));
   const water = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: U, vertexShader: WATER_VERT, fragmentShader: WATER_FRAG, side: THREE.DoubleSide }));
   ground.frustumCulled = water.frustumCulled = false;
-  water.renderOrder = 1;
+  // The sea goes down first. The ground shader is the dearest thing here, and this way the
+  // graphics chip never runs it for seabed that is hidden under opaque water.
+  water.renderOrder = -0.5;
   const crest = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: U, vertexShader: CREST_VERT, fragmentShader: CREST_FRAG, side: THREE.DoubleSide }));
   crest.frustumCulled = false;
   scene.add(ground, crest, water);
@@ -637,7 +639,7 @@ export function createMapView(canvas) {
   // as it climbs, bare limbs, and one dense wedge of foliage swept out behind: flat
   // underneath, lumpy on top, thick at the trunk and thinning to a ragged tip.
   const lump = (x, y, z, sx, sy, sz, k) => {
-    const g = new THREE.IcosahedronGeometry(1, 3), p = g.attributes.position, nrm = g.attributes.normal;
+    const g = new THREE.IcosahedronGeometry(1, 2), p = g.attributes.position, nrm = g.attributes.normal;
     for (let i = 0; i < p.count; i++) {
       const a = p.getX(i), b = p.getY(i), c = p.getZ(i);
       const r = 1 + 0.11 * Math.sin(a * 3.1 + k) * Math.sin(c * 2.7 + k * 2) + 0.07 * Math.sin(b * 4 + a * 2 + k * 3);
@@ -656,34 +658,75 @@ export function createMapView(canvas) {
     g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, d.normalize()));
     return tint(g.translate(a[0], a[1], a[2]), 0.30, 0.25, 0.22);
   };
+  // Corners that sit in the same place with the same normal are shared (mergeVertices). Every
+  // vertex of every tree runs the land-height maths, so the count matters a great deal.
   const treeGeo = new THREE.InstancedBufferGeometry().copy(
-    mergeGeometries([
+    mergeVertices(mergeGeometries([
       limb([0, 0, 0], [0.05, 1.1, 0.35], 0.5, 0.36), limb([0.05, 1.0, 0.3], [0, 2.1, 1.2], 0.37, 0.27), limb([0, 2.0, 1.15], [0.1, 2.9, 2.5], 0.28, 0.17),
       limb([0.05, 1.3, 0.5], [0.7, 2.4, 2.4], 0.17, 0.08), limb([0, 2.0, 1.2], [-0.8, 2.9, 3.4], 0.15, 0.07), limb([0.1, 2.6, 2.1], [0.2, 3.3, 4.6], 0.13, 0.05),
       lump(0, 3.0, 2.3, 2.0, 0.95, 2.5, 1), lump(0.3, 3.65, 3.5, 1.5, 0.7, 2.3, 2), lump(-0.5, 3.1, 4.6, 1.3, 0.55, 2.0, 3),
       lump(0.1, 4.0, 5.6, 0.9, 0.45, 1.6, 4), lump(0.4, 3.0, 0.5, 1.1, 0.65, 1.1, 5), lump(1.0, 2.45, 2.7, 0.8, 0.4, 1.2, 6), lump(-1.0, 2.6, 2.4, 0.7, 0.35, 1.0, 7),
-    ].map((g) => (g.index ? g.toNonIndexed() : g)))
+    ].map((g) => (g.index ? g.toNonIndexed() : g))))
   );
   const NT = 3200, inst = new Float32Array(NT * 3);
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   for (let i = 0; i < NT; i++) inst.set([-1000 + rnd() * 2000, -400 + rnd() * 700, 1.9 + rnd() * 1.3], i * 3);
-  treeGeo.setAttribute('aInst', new THREE.InstancedBufferAttribute(inst, 3));
-  treeGeo.instanceCount = NT;
+  // 3200 places a tree might stand. Nearly all of them fail the test (not on the bluff top, not
+  // in a stand), and running every vertex of every failed tree through the land-height maths
+  // each frame was most of the frame. So the graphics chip is asked once per coast, one pixel
+  // per candidate: does a tree stand here, and how high is the ground? Only the trees that
+  // pass are drawn, and they are told their ground height instead of working it out.
+  const liveInst = new Float32Array(NT * 4);
+  const liveAttr = new THREE.InstancedBufferAttribute(liveInst, 4).setUsage(THREE.DynamicDrawUsage);
+  treeGeo.setAttribute('aInst', liveAttr);
+  treeGeo.instanceCount = 0;
+  const askGeo = new THREE.BufferGeometry();
+  askGeo.setAttribute('position', new THREE.BufferAttribute(Float32Array.from({ length: NT * 3 }, (_, k) => (k % 3 === 2 ? (k - 2) / 3 : inst[k])), 3));
+  const ask = new THREE.Points(askGeo, new THREE.ShaderMaterial({
+    uniforms: U, depthTest: false,
+    vertexShader: COMMON + `varying vec2 vAns;
+      void main() {
+        vec2 w = position.xy;
+        vec2 wc = clamp(w, vec2(uGrid.x, 0.0), vec2(uGrid.x + uGrid.y, uGrid.z));
+        vec2 tc = vec2((wc.x - uGrid.x) / uGrid.y, wc.y / uGrid.z);
+        float h = texture2D(tA, tc).r;
+        float el = landEl(w, h, texture2D(tB, tc).a);
+        // only up on top, and only in a few small stands, with the odd loner out in the grass
+        float stand = step(0.6, fbm(w * 0.02 + 30.0)) * step(0.45, hash(w + 11.0));
+        float ok = step(h, 0.0) * step(8.0 + 5.0 * fbm(w * 0.012 + 60.0) + 1.9, el) * max(stand, step(0.975, hash(w + 23.0)));
+        vAns = vec2(ok, el);
+        gl_Position = vec4((position.z + 0.5) / ${NT}.0 * 2.0 - 1.0, 0.0, 0.0, 1.0);
+        gl_PointSize = 1.0;
+      }`,
+    fragmentShader: 'varying vec2 vAns; void main() { gl_FragColor = vec4(vAns, 0.0, 1.0); }',
+  }));
+  ask.frustumCulled = false;
+  const askScene = new THREE.Scene().add(ask), askCam = new THREE.Camera();
+  renderer.extensions.get('EXT_color_buffer_float');
+  const askRT = new THREE.WebGLRenderTarget(NT, 1, { type: THREE.FloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+  const askOut = new Float32Array(NT * 4);
+  function plantTrees() {
+    renderer.setRenderTarget(askRT);
+    renderer.render(askScene, askCam);
+    renderer.readRenderTargetPixels(askRT, 0, 0, NT, 1, askOut);
+    renderer.setRenderTarget(null);
+    let n = 0;
+    for (let i = 0; i < NT; i++) {
+      if (askOut[i * 4] < 0.5) continue;
+      liveInst.set([inst[i * 3], inst[i * 3 + 1], inst[i * 3 + 2], askOut[i * 4 + 1]], n * 4);
+      n++;
+    }
+    liveAttr.needsUpdate = true;
+    treeGeo.instanceCount = n;
+  }
   const treeMat = (hull) =>
     new THREE.ShaderMaterial({
       uniforms: U, side: hull ? THREE.BackSide : THREE.FrontSide,
-      vertexShader: COMMON + `uniform float uVexLand, uClear; attribute vec3 aInst; attribute vec3 color; varying vec3 vC; varying vec3 vP; varying vec3 vN;
+      vertexShader: COMMON + `uniform float uVexLand, uClear; attribute vec4 aInst; attribute vec3 color; varying vec3 vC; varying vec3 vP; varying vec3 vN;
         void main() {
           vec2 w = aInst.xy;
-          vec2 wc = clamp(w, vec2(uGrid.x, 0.0), vec2(uGrid.x + uGrid.y, uGrid.z));
-          vec2 tc = vec2((wc.x - uGrid.x) / uGrid.y, wc.y / uGrid.z);
-          float h = texture2D(tA, tc).r;
-          float el = landEl(w, h, texture2D(tB, tc).a);
-          // only up on top, and only in clumps
-          // a few small stands, and the odd loner out in the grass
-          float stand = step(0.6, fbm(w * 0.02 + 30.0)) * step(0.45, hash(w + 11.0));
-          float ok = step(h, 0.0) * step(8.0 + 5.0 * fbm(w * 0.012 + 60.0) + 1.9, el) * max(stand, step(0.975, hash(w + 23.0)));
+          float el = aInst.w, ok = 1.0; // where to stand was settled in plantTrees
           // Following the surfer, trees right in front of the lens step aside so a low camera can
           // still see the surf. The fly camera leaves them alone: you may walk up to a tree.
           ok *= mix(1.0, smoothstep(70.0, 110.0, distance(cameraPosition.xz, vec2(w.x, -w.y))), uClear);
@@ -711,10 +754,12 @@ export function createMapView(canvas) {
           gl_FragColor = vec4(mix(c, uSky, smoothstep(uFog.x, uFog.y, d) * 0.9), 1.0);
         }`,
     });
+  const trees = [];
   for (const hull of [false, true]) {
     const t = new THREE.Mesh(treeGeo, treeMat(hull));
     t.frustumCulled = false;
     scene.add(t);
+    trees.push(t);
   }
 
   // The surfer. Built about three times life size, or they would be four pixels of nothing.
@@ -927,6 +972,7 @@ export function createMapView(canvas) {
       dataB[k * 4 + 3] = sim.rock[k];
     }
     tA.needsUpdate = tB.needsUpdate = true;
+    plantTrees();
     U.uW1.value = a.w;
     U.uOut1.value.set(a.out[0], a.out[1]);
     U.uW2.value = b ? b.w : 1;
@@ -971,9 +1017,14 @@ export function createMapView(canvas) {
     if (!free && zoomBy) setZoom(zoomBy);
     placeCamera();
   }
+  // Debug: ?hide=ground,crest,water,lips,trees,sky leaves layers out, to see what each costs.
+  const hidden = (new URLSearchParams(window.location.search).get('hide') || '').split(',');
+  const LAYERS = { ground: [ground], crest: [crest], water: [water], lips: [lips], trees, sky: [sky] };
+  for (const k of hidden) for (const o of LAYERS[k] || []) o.visible = false;
+  window.__layers = LAYERS; // so the console can switch them while timing frames
   function render(time) {
     U.uTime.value = time;
-    updateLips(time);
+    if (lips.visible) updateLips(time);
     sky.position.copy(camera.position);
     renderer.render(scene, camera);
   }
