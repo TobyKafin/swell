@@ -63,13 +63,15 @@
   };
   // A North Coast setup: a narrow cove between two rocky heads, a reef in the mouth, sea stacks.
   SPOTS.mendo = {
-    shore: [[-200, 192], [-112, 190], [-80, 178], [-63, 122], [-46, 80], [0, 58], [46, 80], [63, 122], [80, 178], [112, 190], [200, 192]].map(([x, y]) => ({ x, y, slope: 4 })),
+    // The two heads reach well out past the beach, so the cove is a proper pocket.
+    // The whole thing sits close to the back of the map to leave deep water outside it.
+    shore: [[-200, 132], [-135, 138], [-104, 204], [-84, 214], [-66, 128], [-47, 64], [0, 40], [47, 64], [66, 128], [84, 214], [104, 204], [135, 138], [200, 132]].map(([x, y]) => ({ x, y, slope: 4 })),
     slope: 4, barH: 0, barD: 70, barGap: 150,
     features: [
-      { type: 'reef', x: 0, y: 158, r: 34, w: 20, ang: -15, depth: 1.1 },
-      { type: 'rocks', x: -132, y: 214, r: 16, w: 11, ang: 30, hgt: 8 },
-      { type: 'rocks', x: -106, y: 226, r: 8, w: 6, ang: 0, hgt: 4.5 },
-      { type: 'rocks', x: 122, y: 212, r: 10, w: 8, ang: -20, hgt: 5 },
+      { type: 'reef', x: 0, y: 205, r: 30, w: 18, ang: -15, depth: 1.0 }, // in the mouth, between the heads
+      { type: 'rocks', x: -124, y: 238, r: 16, w: 11, ang: 30, hgt: 8 },
+      { type: 'rocks', x: -98, y: 252, r: 8, w: 6, ang: 0, hgt: 4.5 },
+      { type: 'rocks', x: 118, y: 240, r: 10, w: 8, ang: -20, hgt: 5 },
     ],
   };
   const CALM = { swell2Ft: 0, period2: 8, dir2Deg: -25, group: 0.7 };
