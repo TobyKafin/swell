@@ -263,7 +263,7 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
 }`;
 const LIP_FRAG = /* glsl */ `
-uniform vec3 uSky; uniform vec2 uFog; uniform float uTime;
+uniform vec3 uSky; uniform vec2 uFog; uniform float uTime; uniform vec4 uCutaway;
 varying vec3 vPos; varying vec3 vRad; varying vec4 vInfo;
 float cut(float e, float v) { float a = fwidth(v) * 1.7 + 1e-5; return smoothstep(e - a, e + a, v); }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -279,6 +279,14 @@ void main() {
   // a ragged falling edge
   float rag = vnoise(vec2(dot(vPos.xz, vec2(0.9, 0.7)) * 1.6, uTime * 1.5));
   if (u > 0.9 + 0.1 * rag) discard;
+  // A window in the lip. Whoever is riding under it would be hidden by the curtain of water
+  // between them and the camera, so that bit of curtain is left out, with a ragged edge.
+  if (uCutaway.w > 0.0) {
+    vec3 ray = uCutaway.xyz - cameraPosition;
+    float along = dot(vPos - cameraPosition, ray) / dot(ray, ray);
+    float off = length(vPos - cameraPosition - ray * along);
+    if (along > 0.0 && along < 1.02 && off < uCutaway.w * (0.85 + 0.3 * rag)) discard;
+  }
   bool outside = dot(vRad, cameraPosition - vPos) > 0.0;
   // bands that run along the wave, so they wrap round the curl, with black between them
   float b = th * 2.2;
@@ -484,7 +492,7 @@ export function createMapView(canvas) {
     tA: { value: tA }, tB: { value: tB }, uGrid: { value: new THREE.Vector3(X0, LX, LY) },
     uOut1: { value: new THREE.Vector2() }, uOut2: { value: new THREE.Vector2() }, uCell: { value: new THREE.Vector3(1 / NX, 1 / NY, S.GRID.DX) },
     uTime: { value: 0 }, uW1: { value: 1 }, uW2: { value: 1 }, uHas2: { value: 0 }, uGrp: { value: 0 }, uN1: { value: 8 },
-    uWind: { value: 0 }, uChop: { value: 0 }, uLine: { value: 1 }, uRide: { value: 0 }, uRideE: { value: new THREE.Vector2(1, 0) }, uWindDir: { value: new THREE.Vector2(0, 1) },
+    uWind: { value: 0 }, uChop: { value: 0 }, uLine: { value: 1 }, uCutaway: { value: new THREE.Vector4(0, 0, 0, 0) }, uRide: { value: 0 }, uRideE: { value: new THREE.Vector2(1, 0) }, uWindDir: { value: new THREE.Vector2(0, 1) },
     uVex: { value: BIG }, uVexLand: { value: 1 }, uClear: { value: 1 }, uFogK: { value: 0 }, uFog: { value: new THREE.Vector2(700, 3200) },
     uSky: { value: new THREE.Color() }, uSun: { value: new THREE.Vector3(-0.5, 0.78, 0.38).normalize() },
   };
@@ -928,6 +936,7 @@ export function createMapView(canvas) {
     d = Math.atan2(Math.sin(d), Math.cos(d));
     face += d * Math.min(1, dt * (riding ? 14 : 6));
     surfer.position.set(x, lift * U.uVex.value + 0.045 * surfer.scale.x, -y);
+    U.uCutaway.value.set(x, surfer.position.y + 0.7 * surfer.scale.x, -y, riding ? 1.5 * surfer.scale.x : 0);
     if (!free && zoom > 1 && (x !== sx || y !== sy)) {
       sx = x;
       sy = y;
@@ -943,7 +952,7 @@ export function createMapView(canvas) {
     const up = stand, sit = (1 - pose) * (1 - up), lie = pose * (1 - up);
     const bank = riding ? riding.bank : 0, crouch = riding ? riding.crouch : 0, wipe = riding ? riding.wipe || 0 : 0;
     // riding, the board lies on the face: nose up or down with the slope, and rolled to it
-    const kk = Math.min(1, dt * 12);
+    const kk = Math.min(1, dt * 30); // quick, or the board lags the water and sinks into it
     pitchS += ((riding ? riding.pitch || 0 : 0) - pitchS) * kk;
     rollS += ((riding ? (riding.roll || 0) + bank : 0) - rollS) * kk;
     rig.rotation.z = 0.16 * sit + 0.03 * Math.sin(t * 1.7) * (1 - up) + pitchS * up + wipe * 5;
@@ -954,7 +963,7 @@ export function createMapView(canvas) {
     // Standing: side-on to the board, knees bent, one foot forward, arms out for balance.
     const hipY = 0.12 + up * (0.62 - 0.2 * crouch);
     hips.position.y = hipY;
-    hips.rotation.z = -1.32 * lie - 0.1 * sit - (0.3 + 0.45 * crouch) * up;
+    hips.rotation.z = -1.32 * lie - 0.1 * sit - (0.3 + 0.3 * crouch) * up;
     hips.rotation.y = 1.05 * up;
     arms.forEach((a, i) => {
       // sitting: hands resting forward on the board. Paddling: alternate strokes.

@@ -245,7 +245,12 @@ import { createMapView } from './mapview.js';
     const wall = ss(0.45, 1.0, brk) * (1 - ss(1.05, 1.3, brk));
     const crest = Math.pow(0.5 + 0.5 * Math.cos(loc), (1.3 + 5.7 * clamp(brk, 0, 1)) * (loc < 0 ? 1 + 8 * wall : 1));
     const pitch = ss(0.3, 0.98, brk) * (1 - ss(1.02, 1.3, brk)) * ss(0.4, 1.0, h);
-    return m * S.sample(a.HsShow, x, y) * crest * (1 - 0.45 * ss(0.96, 1.04, brk)) * (1 + 0.3 * pitch);
+    // Broken water is a heap of lumps piled on top of the wave. The shader builds it from noise.
+    // Here it is taken as most of its full height, so a board in the whitewater rides on the
+    // heap and not inside it.
+    const broken = ss(0.96, 1.04, brk), band = ss(-0.65, -0.3, loc) * (1 - ss(0.3, 2.2, loc));
+    const A = m * S.sample(a.HsShow, x, y);
+    return (A * crest * (1 - 0.45 * broken) * (1 + 0.3 * pitch) + broken * band * A * 0.8 * 0.8) * ss(0, 0.35, h);
   }
   function stepLineup(dt) {
     const sp = surfView ? 2 : 4.5; // from above you get about quickly. In the water you are a person on a board.
@@ -359,7 +364,7 @@ import { createMapView } from './mapview.js';
   const rcam = { x: 0, y: 0, h: 3, lx: 0, ly: 0, lh: 1 }, rdraw = { x: 0, y: 0, t0: null };
   function rideCam(dt) {
     const r = ride, k = r.Hb, vex = mapView.vex();
-    // Under the lip the camera swings round onto the line of the wave and drops, to look back
+    // Under the lip the camera swings round onto the line of the wave, to look back
     // down the tube at you. From out by the beach all it would see is the outside of the lip.
     const cv = r.cover || 0;
     const a = (4.5 + 2.2 * k) * (1 + 0.5 * cv), b = (6 + 3 * k) * (1 - 0.72 * cv);
@@ -372,7 +377,8 @@ import { createMapView } from './mapview.js';
       if (S.sample(sim.h, cx, cy) > 0.3) break;
     }
     const wet = (x, y) => (S.sample(sim.h, x, y) > 0 ? waterLift(x, y) * vex : 0);
-    const want = { x: cx, y: cy, h: wet(cx, cy) + (1.6 + 0.8 * k) * (1 - 0.45 * cv), lx: r.wx - r.ex * (1 + 0.9 * k), ly: r.wy - r.ey * (1 + 0.9 * k), lh: wet(r.wx, r.wy) + 0.9 };
+    // always above the board, or all you see of it is the underside, which is in the water
+    const want = { x: cx, y: cy, h: Math.max(wet(cx, cy), wet(r.wx, r.wy)) + 1.7 + 0.8 * k, lx: r.wx - r.ex * (1 + 0.9 * k), ly: r.wy - r.ey * (1 + 0.9 * k), lh: wet(r.wx, r.wy) + 0.9 };
     const f = rideSnap ? 1 : Math.min(1, dt * 4);
     rideSnap = false;
     for (const q in want) rcam[q] += (want[q] - rcam[q]) * f;
@@ -399,10 +405,20 @@ import { createMapView } from './mapview.js';
     // rail to rail, and tip the board to match, or it floats level and cuts through the wave.
     const hn = Math.hypot(hx, hy) || 1, ux = hx / hn, uy = hy / hn;
     const wet = (x, y) => (S.sample(sim.h, x, y) > 0 ? waterLift(x, y) * vex : 0);
-    const pitch = Math.atan2(wet(sx + ux * 0.9, sy + uy * 0.9) - wet(sx - ux * 0.9, sy - uy * 0.9), 1.8);
-    const roll = Math.atan2(wet(sx - uy * 0.5, sy + ux * 0.5) - wet(sx + uy * 0.5, sy - ux * 0.5), 1.0); // left rail over right rail
-    mapView.setSurfer(sx, sy, wet(sx, sy) / vex, Math.atan2(hy, hx), false, clock, dt, false,
-      { along: [r.ex, r.ey], pitch: clamp(pitch, -1, 1), roll: clamp(roll, -1, 1), bank: -r.sign * clamp(r.turnV || 0, -2.5, 2.5) * 0.1, crouch: r.inBarrel ? 1 : clamp(1.2 - r.q / Math.max(r.c, 1), 0, 0.6), wipe });
+    // Feel the water at the nose, the tail and both rails, at the size the board is drawn.
+    // A face is a hollow: lay a straight board across one and its middle is in the air while
+    // its ends are in the water. So the board rides on its ends, never under them.
+    const big = mapView.viewInfo().big, L = 1.0 * big, Wd = 0.3 * big;
+    const hC = wet(sx, sy), hN = wet(sx + ux * L, sy + uy * L), hT = wet(sx - ux * L, sy - uy * L);
+    const hL = wet(sx - uy * Wd, sy + ux * Wd), hR = wet(sx + uy * Wd, sy - ux * Wd);
+    // Tip the board to the water, but only so far. On a steep wall a board laid flat against it
+    // is seen edge-on and vanishes, and nobody rides like that: the rail bites and the deck
+    // stays where feet can stand on it. Then lift it until no end or rail is under.
+    const pitch = clamp(Math.atan2(hN - hT, 2 * L), -0.6, 0.6), roll = clamp(Math.atan2(hL - hR, 2 * Wd), -0.5, 0.5); // left rail over right rail
+    const tp = Math.tan(pitch) * L, tr = Math.tan(roll) * Wd;
+    const floatH = Math.max(hC, hN - tp, hT + tp, hL - tr, hR + tr) + 0.08 * big;
+    mapView.setSurfer(sx, sy, floatH / vex, Math.atan2(hy, hx), false, clock, dt, false,
+      { along: [r.ex, r.ey], pitch, roll, bank: -r.sign * clamp(r.turnV || 0, -2.5, 2.5) * 0.1, crouch: r.inBarrel ? 1 : clamp(1.2 - r.q / Math.max(r.c, 1), 0, 0.6), wipe });
     mapView.render(clock);
   }
   function startRide(c, d0) {
