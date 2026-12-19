@@ -901,12 +901,54 @@ export function createMapView(canvas) {
   inked(dog, 0.025);
   scene.add(shack, dog);
 
+  // A pier, for coasts that have one (inputs.pier = { x, y0, y1 }: it runs straight out to sea
+  // at x, from y0 on the land to y1 over the water). Timber deck on pairs of piles, a rail, and
+  // a boat hoist with a hut at the sea end. Scenery to look at, and a thing to hit: see
+  // stepRideWorld in model.js.
+  const pier = new THREE.Group();
+  let pierKey = '';
+  scene.add(pier);
+  function buildPier(sim) {
+    const p = sim.inp.pier, key = p ? [p.x, p.y0, p.y1].join() : '';
+    pier.visible = !!p;
+    if (key === pierKey) return;
+    pierKey = key;
+    pier.traverse((o) => o.isMesh && o.geometry.dispose());
+    pier.clear();
+    if (!p) return;
+    const len = p.y1 - p.y0, deckH = 5.2, wide = 5, pile = mat(0x4a3a2c), plank = mat(0xa58a66), rail = mat(0xd9d2c0);
+    part(new THREE.BoxGeometry(wide, 0.35, len), plank, pier, 0, deckH, -len / 2);
+    for (let k = 1; k < len / 2.2; k++) part(new THREE.BoxGeometry(wide, 0.02, 0.06), dark, pier, 0, deckH + 0.18, -k * 2.2); // gaps between planks
+    for (let d = 3; d <= len - 1; d += 8) {
+      const y = p.y0 + d, bed = Math.max(0.5, S.sample(sim.h, p.x, y)) + 1.5, top = deckH;
+      for (const sd of [-1, 1]) part(new THREE.CylinderGeometry(0.28, 0.32, top + bed, 8), pile, pier, sd * (wide / 2 - 0.5), (top - bed) / 2, -d);
+      part(new THREE.BoxGeometry(wide - 0.6, 0.3, 0.3), pile, pier, 0, deckH - 0.4, -d); // the cap beam
+      const brace = part(new THREE.BoxGeometry(wide + 0.6, 0.16, 0.16), pile, pier, 0, deckH - 2.2, -d);
+      brace.rotation.z = (d / 8) % 2 ? 0.62 : -0.62;
+    }
+    for (const sd of [-1, 1]) {
+      part(new THREE.BoxGeometry(0.1, 0.1, len), rail, pier, sd * (wide / 2 - 0.1), deckH + 1.15, -len / 2);
+      for (let d = 0; d <= len; d += 4) part(new THREE.BoxGeometry(0.12, 1.1, 0.12), rail, pier, sd * (wide / 2 - 0.1), deckH + 0.7, -d);
+    }
+    // the hut and the boat hoist at the end
+    part(new THREE.BoxGeometry(3.4, 2.6, 4.2), wood, pier, -0.5, deckH + 1.45, -(len - 14));
+    part(new THREE.BoxGeometry(4.0, 0.18, 4.9), mat(0x9a9c98), pier, -0.5, deckH + 2.85, -(len - 14)).rotation.z = 0.12;
+    part(new THREE.CylinderGeometry(0.22, 0.26, 5.5, 8), mat(0xd8523c), pier, 1.4, deckH + 2.9, -(len - 3));
+    const jib = part(new THREE.BoxGeometry(5.5, 0.28, 0.28), mat(0xd8523c), pier, 3.4, deckH + 5.3, -(len - 3));
+    jib.rotation.z = 0.12;
+    part(new THREE.BoxGeometry(0.05, 3.2, 0.05), dark, pier, 5.6, deckH + 3.9, -(len - 3)); // the cable
+    inked(pier, 0.07);
+    pier.position.set(p.x, 0, -p.y0);
+  }
+
   // Find a stretch of dry sand for them. Runs each time the coast changes.
   function placeProps(sim) {
     lastSim = sim;
+    buildPier(sim);
     let best = null;
     // the middle of the beach if there is one there, working outward if not
     for (const x of [-18, 18, -45, 45, -75, 75, -110, 110, -150, 150, -180, 180]) {
+      if (sim.inp.pier && Math.abs(x - sim.inp.pier.x) < 14) continue; // not under the pier
       let yw = null, ys = null;
       for (let y = LY - 5; y > 6; y -= 2.5) {
         const h = S.sample(sim.h, x, y), rock = S.sample(sim.rock, x, y) > 0.1;

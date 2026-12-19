@@ -25,7 +25,7 @@ function run(cond, pilot, seed) {
 
 let failed = false;
 // seconds an autopilot ride at the best peak should last, on the real wave
-const WANT = { mendo: [10, 90], glassy: [8, 90], reef: [5, 90], cove: [6, 90], victory: [0, 6] };
+const WANT = { arena: [8, 90], mendo: [10, 90], glassy: [8, 90], reef: [5, 90], cove: [6, 90], victory: [0, 6] };
 for (const [name, inp] of Object.entries(S.PRESETS)) {
   const t0 = Date.now();
   const sim = S.buildSim(inp);
@@ -38,7 +38,7 @@ for (const [name, inp] of Object.entries(S.PRESETS)) {
   const rep = S.report(sim, c);
   console.log(
     `${name.padEnd(8)} sim ${ms}ms  best peak (${c.x.toFixed(0)}, ${c.y.toFixed(0)}) depth ${c.h.toFixed(1)}m  face ${c.faceFt.toFixed(1)}ft ${c.breaker} ` +
-      `hollow ${c.hollow.toFixed(2)} chop ${c.chop.toFixed(2)} peel ${c.peelRatio.toFixed(2)}c ${c.peelSign > 0 ? 'right' : 'left'} line ${c.len}m  rating ${rep.rating}`
+      `hollow ${c.hollow.toFixed(2)} chop ${c.chop.toFixed(2)} peel ${c.peelRatio.toFixed(2)}c ${c.peelSign > 0 ? 'left' : 'right'} line ${c.len}m  rating ${rep.rating}`
   );
   for (const [label, pilot] of [
     ['high line', (r) => autopilot(r, 0.7)],

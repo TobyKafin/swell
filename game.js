@@ -86,7 +86,7 @@ import { createMapView } from './mapview.js';
     if (spot) {
       $('rFace').textContent = spot.faceFt.toFixed(1) + ' ft, ' + rep.sizeName;
       $('rBreaker').textContent = spot.breaker + (spot.hollow > 0.6 ? ', hollow' : spot.hollow < 0.2 ? ', soft' : '') + ' in ' + spot.h.toFixed(1) + ' m of water';
-      $('rPeel').textContent = rep.peelName + ', ' + (spot.peelSign > 0 ? 'rights' : 'lefts') + ' (' + spot.alphaDeg.toFixed(0) + '° peel, ' + (spot.ride && spot.ride.n ? Math.round(spot.ride.dist) + ' m rides)' : Math.round(spot.len) + ' m)');
+      $('rPeel').textContent = rep.peelName + ', ' + (spot.peelSign > 0 ? 'lefts' : 'rights') + ' (' + spot.alphaDeg.toFixed(0) + '° peel, ' + (spot.ride && spot.ride.n ? Math.round(spot.ride.dist) + ' m rides)' : Math.round(spot.len) + ' m)');
     } else {
       $('rFace').textContent = 'nothing breaking';
       $('rBreaker').textContent = '';
@@ -980,7 +980,7 @@ import { createMapView } from './mapview.js';
 
   function endRide(reason) {
     const r = ride;
-    const wiped = reason === 'foam' || reason === 'lip' || reason === 'closeout' || reason === 'rocks';
+    const wiped = reason === 'foam' || reason === 'lip' || reason === 'closeout' || reason === 'rocks' || reason === 'pier';
     session.score += r.score;
     session.waves++;
     if (wiped) session.wipeouts++;
@@ -999,6 +999,7 @@ import { createMapView } from './mapview.js';
       outran: 'You outran the wave',
       closeout: 'It closed out on you',
       rocks: 'You found the rocks',
+      pier: 'You found the pier',
       beach: 'Rode it to the sand',
       faded: 'The wave backed off',
     };
@@ -1010,6 +1011,7 @@ import { createMapView } from './mapview.js';
       outran: 'It is still back there somewhere.',
       closeout: 'The whole wall came down at once. Nothing to be done but pick a better one.',
       rocks: 'They were on the map. They are always on the map.',
+      pier: 'It has stood there for decades. It was not going to move for you.',
       beach: 'All the way in. Now you have to paddle back out.',
       faded: 'It rolled into deep water and went fat. Stay closer to the curl next time.',
     };
@@ -1029,7 +1031,7 @@ import { createMapView } from './mapview.js';
 
   function drawRideHud() {
     const r = ride;
-    const flip = r.sign < 0;
+    const flip = r.sign > 0; // +1 runs toward +x: to the right seen from the beach, which is the surfer's left
     ctx.clearRect(0, 0, W, H);
     for (const f of fx.floats) {
       const q = PJ(f.wx, f.wy), p = { x: q[0], y: q[1] };

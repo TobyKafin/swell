@@ -72,6 +72,20 @@
       [[162, 247, 9, 6, 10, 5], [135, 243, 7, 5, -20, 4], [108, 212, 8, 5, 30, 4.5], [81, 238, 6, 5, 0, 3], [84, 150, 6, 4, 20, 3], [-58, 121, 7, 5, 0, 3], [-72, 162, 8, 6, 40, 4], [-99, 140, 7, 5, -30, 3.5], [-112, 103, 6, 5, 10, 3], [-130, 198, 10, 7, 20, 5], [-155, 190, 8, 6, -10, 4]]
         .map(([x, y, r, w, ang, hgt]) => ({ type: 'rocks', x, y, r, w, ang, hgt }))),
   };
+  // Arena Cove at Point Arena, drawn from descriptions and not traced: a harbour cove with a pier
+  // in the middle and rock reef on both sides. +x is north. Off the north head a rock ledge angles
+  // out into the swell: the wave stands up steep on it and runs right (toward -x) as a fast hollow
+  // wall, then backs off into the deep channel by the pier. That is The Point, and the ledge was
+  // found by searching for seconds in the barrel. South of the pier a smaller reef makes a short
+  // left. Rock shelves sit inside both, and a ship's boiler rusts in the shallows.
+  SPOTS.arena = {
+    shore: [[-200, 150], [-170, 145], [-140, 120], [-110, 80], [-80, 55], [-40, 42], [0, 38], [40, 45], [70, 70], [95, 120], [115, 175], [140, 215], [170, 235], [200, 240]].map(([x, y]) => ({ x, y, slope: 5 })),
+    slope: 5, barH: 0, barD: 70, barGap: 150,
+    pier: { x: -18, y0: 30, y1: 135 },
+    features: [{ type: 'reef', x: 70, y: 225, r: 70, w: 28, ang: 50, depth: 1.7 }, { type: 'reef', x: -105, y: 150, r: 40, w: 22, ang: -35, depth: 1.3 }].concat(
+      [[88, 150, 9, 6, 20, 2.5], [72, 128, 7, 5, -10, 2], [104, 196, 8, 5, 40, 3], [-128, 128, 8, 6, 10, 2.5], [-150, 168, 9, 6, -20, 3], [-52, 92, 3, 2, 0, 0.6]]
+        .map(([x, y, r, w, ang, hgt]) => ({ type: 'rocks', x, y, r, w, ang, hgt }))),
+  };
   const CALM = { swell2Ft: 0, period2: 8, dir2Deg: -25, group: 0.7 };
   const PRESETS = {
     mendo: Object.assign({}, SPOTS.mendo, CALM, { swellFt: 4.5, period: 14, dirDeg: -14, windKt: 4, windDeg: 0, tide: -0.2, fog: 0.7 }),
@@ -80,6 +94,7 @@
     bars: Object.assign({}, SPOTS.beach, CALM, { swellFt: 3.5, period: 11, dirDeg: -8, windKt: 6, windDeg: 20, tide: 0, swell2Ft: 1.5, period2: 8, dir2Deg: 25 }),
     victory: Object.assign({}, SPOTS.beach, CALM, { swellFt: 9, period: 9, dirDeg: 0, windKt: 28, windDeg: 180, tide: 0, swell2Ft: 4, period2: 7, dir2Deg: 30 }),
     big: Object.assign({}, SPOTS.point, CALM, { swellFt: 10, period: 18, dirDeg: 20, windKt: 6, windDeg: 0, tide: -0.2 }),
+    arena: Object.assign({}, SPOTS.arena, CALM, { swellFt: 5, period: 15, dirDeg: -18, windKt: 5, windDeg: 0, tide: 0, fog: 0.3 }),
     cove: Object.assign({}, SPOTS.cove, CALM, { swellFt: 4, period: 12, dirDeg: -12, windKt: 5, windDeg: 0, tide: 0.2 }),
   };
 
@@ -422,7 +437,7 @@
     const dn = Math.hypot(dx, dy) || 1;
     dx /= dn;
     dy /= dn;
-    const ex = -dy, ey = dx; // along the crest. On screen this points right for a wave heading at the beach.
+    const ex = -dy, ey = dx; // along the crest. Seen from the beach this points right, which is the surfer's left: peelSign +1 is a left.
     const D = 7.5;
     const grad = (px, py) => [(sample(sim.M, px + D, py) - sample(sim.M, px - D, py)) / (2 * D), (sample(sim.M, px, py + D) - sample(sim.M, px, py - D)) / (2 * D)];
     const cot = (px, py) => {
@@ -489,7 +504,7 @@
     }
     return {
       x, y, m, h, Hb, faceFt: Hb / FT, xi, hollow, chop: sim.chop, clean: 1 - sim.chop, offshore: sim.offshore,
-      breaker: xi < 0.4 ? 'spilling' : xi < 2 ? 'plunging' : 'surging',
+      breaker: xi < 0.4 ? 'spilling' : xi < 3.3 ? 'plunging' : 'surging', // the usual bands: surging only starts past 3.3
       peelRatio, peelSign, alphaDeg: (Math.atan(1 / peelRatio) * 180) / Math.PI,
       sectiony: clamp(0.08 + 0.6 * spread + 0.3 * sim.chop, 0.05, 0.6),
       steep: m / Math.max(sample(sim.M, x, y), 0.02), // 1 = breaking right here
@@ -883,6 +898,8 @@
     }
     if (inMap(r.wx, r.wy)) {
       if (sample(sim.rock, r.wx, r.wy) > 0.3) return finish('rocks', ev);
+      const pr = sim.inp.pier; // piles are rocks that somebody put there on purpose
+      if (pr && Math.abs(r.wx - pr.x) < 2.8 && r.wy > pr.y0 && r.wy < pr.y1) return finish('pier', ev);
       if (sample(sim.h, r.wx, r.wy) < 0.35) return finish('beach', ev);
     }
     r.fade = brk < 0.55 ? r.fade + dt : 0; // rolled into deep water and went fat
