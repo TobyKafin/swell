@@ -1223,10 +1223,12 @@ export function createMapView(canvas) {
     if (gpuN < 12) return; // let the average settle after every change
     let next = resScale;
     if (gpuMs > 14) next = Math.max(0.5, resScale * Math.max(0.6, Math.sqrt(11.5 / gpuMs)));
-    else if (gpuMs < 7.5 && resScale < 1) next = Math.min(1, resScale * 1.15);
+    else if (gpuMs * 1.32 < 12 && resScale < 1) next = Math.min(1, resScale * 1.15); // 1.15 squared more pixels would still fit
     if (next === resScale) return;
     resScale = next;
     gpuN = 0;
+    for (const q of waiting) gl.deleteQuery(q); // timings of the old size would muddy the new average
+    waiting = [];
     resize(vw, vh);
   }
   function render(time) {
@@ -1249,6 +1251,7 @@ export function createMapView(canvas) {
   const v = new THREE.Vector3(), ray = new THREE.Vector3();
   function project(x, y, elev) {
     v.set(x, elev || 0, -y).project(camera);
+    if (v.z > 1) return [NaN, NaN]; // behind the camera: nowhere on screen. The canvas skips NaN and no click can hit it.
     return [(v.x * 0.5 + 0.5) * vw, (-v.y * 0.5 + 0.5) * vh];
   }
   function unproject(mx, my) {

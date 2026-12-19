@@ -156,6 +156,10 @@ import { createMapView } from './mapview.js';
 
   // ---- Keys --------------------------------------------------------------------
   const keys = {};
+  // Leave the window with a key down and the key-up never arrives. So let go of everything.
+  const dropKeys = () => { for (const k in keys) delete keys[k]; };
+  window.addEventListener('blur', dropKeys);
+  document.addEventListener('visibilitychange', dropKeys);
   const CAM_KEYS = ['q', 'e', 'shift'];
   const GAME_KEYS = [' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'];
   window.addEventListener('keydown', (e) => {
@@ -285,7 +289,9 @@ import { createMapView } from './mapview.js';
     // heap and not inside it.
     const broken = ss(0.96, 1.04, brk), band = ss(-0.65, -0.3, loc) * (1 - ss(0.3, 2.2, loc));
     const A = m * S.sample(a.HsShow, x, y);
-    return (A * crest * (1 - 0.45 * broken) * (1 + 0.3 * pitch) + broken * band * A * 0.8 * 0.8) * ss(0, 0.35, h);
+    // the second swell rides on top, as it does in the shader
+    const b = sim.sw2, two = b ? S.sample(b.HsShow, x, y) * 0.35 * Math.cos(b.w * (clock - S.sample(b.T, x, y))) * ss(0.5, 3.0, h) : 0;
+    return (A * crest * (1 - 0.45 * broken) * (1 + 0.3 * pitch) + broken * band * A * 0.8 * 0.8 + two) * ss(0, 0.35, h);
   }
   function stepLineup(dt) {
     const sp = surfView ? 2 : 4.5; // from above you get about quickly. In the water you are a person on a board.
@@ -362,6 +368,7 @@ import { createMapView } from './mapview.js';
     broken: 'That one has already broken here. Paddle further out.',
     soft: 'Not steep enough here. It rolls under you. Paddle in, or wait for a bigger one.',
     small: 'There is not enough wave there to stand up on.',
+    edge: 'Too far out. The wave is still off the edge of the map. Paddle in a little.',
     early: 'Too early. It has not picked you up yet.',
     late: 'Too late. It slid out from under you.',
     slow: 'Not enough speed toward the beach. Point at it and start paddling sooner.',
@@ -947,7 +954,9 @@ import { createMapView } from './mapview.js';
       const yy = cy + 26 + i * 30;
       if (ang !== null) {
         // the direction as it looks on screen from where the camera is now
-        const p0 = PJ(0, 160), p1 = PJ(Math.sin(ang) * 20, 160 - flip * Math.cos(ang) * 20);
+        // measured on a patch of sea in front of the camera: a point behind it projects mirrored
+        const c = mapView.unproject(W / 2, H * 0.75) || [me.x, me.y];
+        const p0 = PJ(c[0], c[1]), p1 = PJ(c[0] + Math.sin(ang) * 20, c[1] - flip * Math.cos(ang) * 20);
         arrow(cx + 12, yy, p1[0] - p0[0], p1[1] - p0[1], 10, color);
       }
       hudText(a, cx + 34, yy - 1, 12, '#ffffff', 'left');
@@ -1347,7 +1356,7 @@ import { createMapView } from './mapview.js';
     $('zoomVal').textContent = (free ? Math.round(cam.ph) + ' m up, ' : zoom.toFixed(1) + '×, ') + (big <= 1.001 ? 'surfer life size' : 'surfer ' + big.toFixed(1) + '×');
     $('follow').checked = cam.follow;
     $('flip').checked = cam.flip;
-    if (save)
+    if (save && !editMode && !(camAnim && !camAnim.save))
       try {
         window.localStorage.setItem('swell.cam8', JSON.stringify(cam));
       } catch (e) { /* fine */ }
@@ -1433,7 +1442,8 @@ import { createMapView } from './mapview.js';
     $('coastTools').hidden = !on;
     shownMode = ''; // redraw the key hints
     if (on) {
-      editBack = Object.assign({}, cam);
+      // pressed again during the flight home: home is still where that flight was headed
+      editBack = Object.assign({}, camAnim && camAnim.save ? camAnim.to : cam);
       freeCam(); // from wherever the camera is now
       camAnim = { to: EDIT_VIEW, t: 0, from: { tilt: cam.tilt, yaw: cam.yaw, px: cam.px, py: cam.py, ph: cam.ph } };
     } else if (editBack) {
@@ -1502,8 +1512,23 @@ import { createMapView } from './mapview.js';
     setCamMode(!camMode);
     $('camMode').blur();
   });
+  // Back to the default view. While the beach is being shaped that is where you will land when done.
+  function resetCam() {
+    if (camMode) setCamMode(false);
+    if (editMode) {
+      editBack = Object.assign({}, CAM0, { flip: cam.flip });
+      return say('The camera will go back to the default view when you are done shaping.');
+    }
+    camAnim = null;
+    Object.assign(cam, CAM0, { flip: cam.flip });
+    showCam(true);
+  }
   $('camSave').addEventListener('click', () => {
     // whatever you are looking at now becomes the view the game opens with
+    if (editMode || camAnim) {
+      $('camSave').blur();
+      return say('Finish shaping the beach first. This bird\'s-eye view is only for that.');
+    }
     CAM0 = Object.assign({}, cam);
     ownDefault = true;
     try {
@@ -1519,15 +1544,11 @@ import { createMapView } from './mapview.js';
     try {
       window.localStorage.removeItem('swell.camDefault2');
     } catch (e) { /* fine */ }
-    Object.assign(cam, CAM0, { flip: cam.flip });
-    if (camMode) setCamMode(false);
-    showCam(true);
+    resetCam();
     $('camFactory').blur();
   });
   $('camReset').addEventListener('click', () => {
-    Object.assign(cam, CAM0, { flip: cam.flip });
-    if (camMode) setCamMode(false);
-    showCam(true);
+    resetCam();
     $('camReset').blur();
   });
   // Safari reports trackpad pinch and twist as its own gesture events

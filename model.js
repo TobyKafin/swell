@@ -605,6 +605,13 @@
     if (steep < 0.72) return fail('soft');
     if (m * sample(sw.Hs, x, y) < 0.25) return fail('small');
     if (u > 1.04) return fail('gone'); // the crest is past you
+    // The ride is judged at the crest behind you, not under your board. So is this: if the crest
+    // has already gone white, or is off the edge of the map, standing up would end at once.
+    if (u >= r.lo && u <= r.hi) {
+      const c = crestSnap(sim, n, clock, x, y, 12);
+      if (!inMap(c[0], c[1])) return fail('edge');
+      if (brkAt(sim, n, c[0], c[1]) > 1.0) return fail('broken');
+    }
     if (u < r.lo) return fail('early');
     if (u > r.hi) return fail(t > 0.55 ? 'pitched' : 'late');
     if (speed < r.need) return fail('slow');
