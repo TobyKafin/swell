@@ -186,7 +186,11 @@
             }
           }
         }
-        h[k0] = hh + inp.tide * 0.9;
+        // Tide raises or lowers the water, and that is all. The full change is felt wherever the
+        // water is over two meters deep, and it tapers to nothing at the water's edge, so the
+        // shoreline and the rocks stay exactly where they were drawn. (A real beach would not
+        // oblige. This one does, so that shaping the coast and setting the tide are separate jobs.)
+        h[k0] = hh > 0 ? hh + inp.tide * 0.9 * clamp(hh / 2, 0, 1) : hh;
       }
     }
     return { h, reef, rock };
