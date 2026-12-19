@@ -600,7 +600,8 @@ export function createMapView(canvas) {
     dx /= dn; dy /= dn;
     const brk = S.crestBrk(sim, n, x, y, dx, dy); // smoothed along the crest: see model.js
     // the same height the water shader gives the crest here
-    const broken = sstep(0.96, 1.04, brk);
+    const nv = 0.05 * U.uRide.value; // as q.broken in the water shader
+    const broken = sstep(0.96 + nv, 1.04 + nv, brk);
     const pitch = sstep(0.3, 0.98, brk) * (1 - sstep(1.02, 1.3, brk)) * sstep(0.4, 1.0, h);
     const top = m * S.sample(sw.HsShow, x, y) * (1 - 0.45 * broken) * sstep(0, 0.35, h) * (1 + 0.3 * pitch) * U.uVex.value;
     // Hollow or crumbly? The Iribarren number: bed slope against wave steepness. Steep bed and
@@ -623,7 +624,7 @@ export function createMapView(canvas) {
     for (let j = 0; j <= LIP_J; j++) {
       const th = -0.4 + ((e.end + 0.4) * j) / LIP_J;
       const r = e.R * (1 - 0.1 * Math.max(0, th)); // tightening as it goes round
-      const sn = Math.sin(th), cs = Math.cos(th), fwd = e.R * (0.45 + 0.6 * e.hol) + r * sn; // a hollow lip is thrown well out over the face, and over whoever is on it
+      const sn = Math.sin(th), cs = Math.cos(th), fwd = e.R * (0.45 + 0.6 * e.hol) * (1 - U.uRide.value) + e.R * 0.39 * U.uRide.value + r * sn; // a hollow lip is thrown well out over the face. From the water it is rooted on the crest itself, so it comes over whoever stands in the hollow under it
       const v = s * LIP_V + j * 2 + side;
       lipPos[v * 3] = e.x + e.dx * fwd; lipPos[v * 3 + 1] = e.top - e.R + r * cs; lipPos[v * 3 + 2] = -(e.y + e.dy * fwd);
       lipRad[v * 3] = e.dx * sn; lipRad[v * 3 + 1] = cs; lipRad[v * 3 + 2] = -e.dy * sn;

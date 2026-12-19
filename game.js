@@ -979,7 +979,7 @@ import { createMapView } from './mapview.js';
     let inp = { up: kUp(), down: kDown(), stall: kLeft() || kRight() };
     if (AUTO) {
       const Yf = S.faceLen(r, r.s);
-      const want = (0.55 + 0.3 * Math.sin(r.t * 1.6) - r.y / Yf) * Yf * 2.5;
+      const want = ((params.get('tube') ? 0.7 : 0.55 + 0.3 * Math.sin(r.t * 1.6)) - r.y / Yf) * Yf * 2.5; // &tube holds a high line and stalls, which is how the tube is made
       const vy = r.c + r.q * Math.sin(r.th);
       inp = { up: vy < want - 0.2, down: vy > want + 0.2, stall: r.curl > (params.get('tube') ? 2.5 : 14) }; // &tube: debug, sit in the pocket
     }
@@ -987,6 +987,7 @@ import { createMapView } from './mapview.js';
     for (const e of ev) {
       if (e.type === 'turn') fx.floats.push({ text: e.label + ' +' + e.pts, s: r.s, y: r.y, wx: r.wx, wy: r.wy, t: 0 });
       else if (e.type === 'barrel') fx.floats.push({ text: 'Barrel!', s: r.s, y: r.y, wx: r.wx, wy: r.wy, t: 0 });
+      else if (e.type === 'spat') fx.floats.push({ text: 'Spat out! +' + e.pts, s: r.s, y: r.y, wx: r.wx, wy: r.wy, t: 0 });
       else if (e.type === 'end') endRide(e.reason);
     }
   }

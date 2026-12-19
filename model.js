@@ -84,7 +84,7 @@
     pier: { x: -18, y0: 16, y1: 135 },
     home: { x: 50, y: 240, r: 50 },
     features: [{ type: 'reef', x: 70, y: 225, r: 70, w: 28, ang: 50, depth: 1.7 }, { type: 'reef', x: -120, y: 140, r: 40, w: 18, ang: -40, depth: 1.3 }].concat(
-      [[88, 150, 9, 6, 20, 2.5], [72, 128, 7, 5, -10, 2], [104, 196, 8, 5, 40, 3], [-150, 112, 8, 6, 10, 2.5], [-165, 172, 9, 6, -20, 3], [-52, 92, 3, 2, 0, 0.6]]
+      [[88, 150, 9, 6, 20, 2.5], [72, 128, 7, 5, -10, 2], [104, 196, 8, 5, 40, 3], [-150, 112, 8, 6, 10, 2.5], [-165, 172, 9, 6, -20, 3], [-30, 118, 3, 2, 0, 0.6]]
         .map(([x, y, r, w, ang, hgt]) => ({ type: 'rocks', x, y, r, w, ang, hgt }))),
   };
   const CALM = { swell2Ft: 0, period2: 8, dir2Deg: -25, group: 0.7 };
@@ -559,7 +559,7 @@
   // far out in front of the curl.
   function autopilot(r, target, stallAt) {
     const Y = faceLen(r, r.s), u = r.y / Y, vy = r.c + r.q * Math.sin(r.th), want = (target - u) * Y * 2.5;
-    return { up: vy < want - 0.2, down: vy > want + 0.2, stall: !!r.world && r.curl > (stallAt || 14) };
+    return { up: vy < want - 0.2, down: vy > want + 0.2, stall: !!r.world && r.curl > (stallAt === undefined ? 14 : stallAt) };
   }
   // Ride the real wave from (x, y) on the next few waves that allow a pop-up. Returns averages.
   // Where to sit for the peak at (x, y): of a few spots along the wave's path through it, the one
@@ -767,7 +767,7 @@
 
     // Turns: an apex high on the face, after a real trip to the bottom.
     if (r.prevVy > 0 && vy <= 0) {
-      if (u > 0.7 && u - r.lastTroughU > 0.35 && r.q > 1.2 * r.c) {
+      if (u > 0.7 && u - r.lastTroughU > 0.35 && r.q > 1.2 * r.c && !r.inBarrel) { // nobody snaps inside a tube
         const lip = u > 0.9;
         const pts = Math.round(150 * (r.q / r.c) * r.sizeF * (lip ? 1.5 : 1));
         r.score += pts;
@@ -787,27 +787,47 @@
     // it as long as there is a roof, the wave is big enough to fit a person, and the foam has not
     // got you: right back to where the foam would. A little stickiness stops it flickering.
     // (A soft wave turns its lip over too, but in a curl too small to stand in: that is no barrel.)
-    if (r.world) r.inBarrel = r.hollow >= 0.5 && r.Hb * (0.2 + 0.42 * r.hollow) * 1.35 >= 0.75 && r.roof >= (wasIn ? 1.5 : 1.9) && d >= -(0.8 + 0.3 * r.Hb) && u > 0.2 && u < 0.9;
+    // The roof must also be most of the way to its full throw (0.7 of it to get in, half to stay),
+    // because that is when the wall under it has been scooped out into somewhere to stand. And
+    // behind the curl is not the tube. It is the foam ball, and it is about to have you.
+    const thrown = r.roof / (1.5 + 2.5 * r.hollow);
+    if (r.world) r.inBarrel = r.hollow >= 0.5 && r.Hb * (0.2 + 0.42 * r.hollow) * 1.35 >= 0.75 && r.roof >= (wasIn ? 1.5 : 1.9) && thrown >= (wasIn ? 0.5 : 0.7) && d >= -0.4 && u > 0.2 && u < 0.9;
     else r.inBarrel = r.B > 0 && d >= -0.5 && d <= r.B && u > 0.2 && u < 0.9;
     if (r.inBarrel) {
       r.barrelT += dt;
       // deeper pays more: three times as much right back by the foam as out at the mouth
-      r.depth = r.world ? clamp(1 - d / Math.max(r.B, 1), 0, 1) : 0.33;
-      r.score += 400 * r.sizeF * (0.5 + 1.5 * r.depth) * dt;
+      r.depth = r.world ? clamp(1 - d / Math.max(r.B, 1), 0, 1) * clamp(1 + d / 0.4, 0.3, 1) : 0.33;
+      const pay = 400 * r.sizeF * (0.5 + 1.5 * r.depth) * dt;
+      r.score += pay;
+      r.tubePts = (r.tubePts || 0) + pay;
+      r.tubeRun = (r.tubeRun || 0) + dt;
       if (!wasIn && r.t - (r.barrelSaid === undefined ? -9 : r.barrelSaid) > 2.5) {
         r.barrelSaid = r.t; // dipping in and out of one tube is one barrel, said once
         ev.push({ type: 'barrel' });
       }
+    } else if (wasIn) {
+      // Out of it. Out the front, with the wave still under you, is the whole point of going in.
+      if (r.world && d > 0.5 && r.tubeRun > 1) {
+        const pts = Math.round(250 * r.sizeF * Math.min(r.tubeRun, 4));
+        r.score += pts;
+        r.spat = (r.spat || 0) + 1;
+        ev.push({ type: 'spat', pts });
+      }
+      r.tubeRun = 0;
     }
 
     let reason = null;
     if (d < -(0.8 + 0.3 * r.Hb)) reason = 'foam';
-    else if (r.B > 0 && d >= 0 && d < r.B * 0.5 && u > 0.93) reason = 'lip';
+    // (the lip has to have you for a third of a second: a twitch up the wall is not a wipeout)
+    r.lipT = r.B > 0 && d >= 0 && d < r.B * 0.5 && u > 0.93 ? (r.lipT || 0) + dt : 0;
+    if (reason) { /* foam */ } else if (r.lipT > (r.world ? 0.3 : 0)) reason = 'lip';
     else if (u > (r.world ? 1.15 : 1.08)) reason = 'kickout';
     else if (r.s >= r.len) reason = 'made';
     else if (r.y < -3 * r.Ymax) reason = 'outran';
     if (reason) {
       if (reason === 'made') r.score += 500 * r.sizeF;
+      // eaten in the tube: half of what this tube paid goes back
+      if ((reason === 'foam' || reason === 'lip') && r.world && r.tubeRun > 0 && !r.spat) r.score -= 0.5 * (r.tubePts || 0);
       r.score = Math.round(r.score);
       r.over = reason;
       ev.push({ type: 'end', reason });
