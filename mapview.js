@@ -366,26 +366,38 @@ export function createMapView(canvas) {
     g.setAttribute('color', new THREE.BufferAttribute(c, 3));
     return g;
   };
-  const blob = (x, y, z, sx, sy, sz) => tint(new THREE.SphereGeometry(1, 9, 6).scale(sx, sy, sz).translate(x, y, z), 0.09, 0.19, 0.12);
-  // Wind off the sea, all year. The trunk leans inland (+z here) and the canopy is
-  // combed out flat behind it in thin layers, longest at the top, like a flag.
-  const leanTo = (g, k) => {
-    const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) + k * p.getY(i));
-    return g;
+  // Monterey cypress, as the wind leaves them. A thick trunk that bends inland (+z here)
+  // as it climbs, bare limbs, and one dense wedge of foliage swept out behind: flat
+  // underneath, lumpy on top, thick at the trunk and thinning to a ragged tip.
+  const lump = (x, y, z, sx, sy, sz, k) => {
+    const g = new THREE.IcosahedronGeometry(1, 2), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const a = p.getX(i), b = p.getY(i), c = p.getZ(i);
+      const r = 1 + 0.2 * Math.sin(a * 5.1 + k) * Math.sin(c * 4.3 + k * 2) + 0.14 * Math.sin(b * 7 + a * 3 + k * 3);
+      p.setXYZ(i, a * r * sx + x, (b < 0 ? b * 0.3 : b * r) * sy + y + c * sz * 0.16, c * r * sz + z); // rises a little downwind
+    }
+    g.computeVertexNormals();
+    return tint(g, 0.10, 0.21, 0.13);
   };
-  const bark = (g) => tint(g, 0.22, 0.17, 0.13);
+  const UP = new THREE.Vector3(0, 1, 0);
+  const limb = (a, b, r0, r1) => {
+    const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), len = d.length();
+    const g = new THREE.CylinderGeometry(r1, r0, len, 6).translate(0, len / 2, 0);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, d.normalize()));
+    return tint(g.translate(a[0], a[1], a[2]), 0.30, 0.25, 0.22);
+  };
   const treeGeo = new THREE.InstancedBufferGeometry().copy(
     mergeGeometries([
-      bark(leanTo(new THREE.CylinderGeometry(0.2, 0.36, 2.7, 5).translate(0, 1.35, 0), 0.5)),
-      bark(leanTo(new THREE.CylinderGeometry(0.1, 0.16, 1.5, 4).translate(0, 0.75, 0), 1.3).translate(0.15, 1.5, 0.75)), // a limb, reaching downwind
-      blob(0, 2.55, 1.1, 1.25, 0.42, 1.5), blob(-0.2, 2.95, 2.3, 1.45, 0.36, 2.2), blob(0.2, 3.3, 3.7, 1.1, 0.28, 1.9), blob(0, 3.5, 5.1, 0.65, 0.2, 1.1),
-    ])
+      limb([0, 0, 0], [0.05, 1.1, 0.35], 0.5, 0.36), limb([0.05, 1.0, 0.3], [0, 2.1, 1.2], 0.37, 0.27), limb([0, 2.0, 1.15], [0.1, 2.9, 2.5], 0.28, 0.17),
+      limb([0.05, 1.3, 0.5], [0.7, 2.4, 2.4], 0.17, 0.08), limb([0, 2.0, 1.2], [-0.8, 2.9, 3.4], 0.15, 0.07), limb([0.1, 2.6, 2.1], [0.2, 3.3, 4.6], 0.13, 0.05),
+      lump(0, 3.0, 2.3, 2.0, 0.95, 2.5, 1), lump(0.3, 3.65, 3.5, 1.5, 0.7, 2.3, 2), lump(-0.5, 3.1, 4.6, 1.3, 0.55, 2.0, 3),
+      lump(0.1, 4.0, 5.6, 0.9, 0.45, 1.6, 4), lump(0.4, 3.0, 0.5, 1.1, 0.65, 1.1, 5), lump(1.0, 2.45, 2.7, 0.8, 0.4, 1.2, 6), lump(-1.0, 2.6, 2.4, 0.7, 0.35, 1.0, 7),
+    ].map((g) => (g.index ? g.toNonIndexed() : g)))
   );
   const NT = 3200, inst = new Float32Array(NT * 3);
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < NT; i++) inst.set([-1000 + rnd() * 2000, -400 + rnd() * 700, 2.0 + rnd() * 1.4], i * 3);
+  for (let i = 0; i < NT; i++) inst.set([-1000 + rnd() * 2000, -400 + rnd() * 700, 1.9 + rnd() * 1.3], i * 3);
   treeGeo.setAttribute('aInst', new THREE.InstancedBufferAttribute(inst, 3));
   treeGeo.instanceCount = NT;
   const treeMat = (hull) =>
@@ -414,7 +426,7 @@ export function createMapView(canvas) {
         }`,
       fragmentShader: `uniform vec3 uSky, uSun; uniform vec2 uFog; varying vec3 vC; varying vec3 vP; varying vec3 vN;
         void main() {
-          vec3 c = ${hull ? 'vec3(0.10, 0.08, 0.07)' : 'vC * mix(0.75, 1.9, smoothstep(0.28, 0.34, dot(normalize(vN), uSun)))'};
+          vec3 c = ${hull ? 'vec3(0.10, 0.08, 0.07)' : 'vC * mix(0.7, 1.75, smoothstep(0.30, 0.36, dot(normalize(vN), uSun) * 0.45 + normalize(vN).y * 0.55))'};
           gl_FragColor = vec4(mix(c, uSky, smoothstep(uFog.x, uFog.y, length(cameraPosition - vP)) * 0.9), 1.0);
         }`,
     });
