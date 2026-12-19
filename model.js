@@ -1,0 +1,642 @@
+// Swell model: pure math, no DOM. Turns forecast inputs into surf conditions,
+// and steps the physics of a surfer on a wave face. Loadable in a browser
+// (window.Swell) or in node (require) so it can be tested headless.
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.Swell = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const G = 9.81;
+  const FT = 0.3048;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  function sizeName(ft) {
+    if (ft < 1) return 'flat';
+    if (ft < 2) return 'ankle high';
+    if (ft < 3) return 'knee to waist high';
+    if (ft < 4) return 'waist to chest high';
+    if (ft < 5.5) return 'chest to head high';
+    if (ft < 7) return 'a bit overhead';
+    if (ft < 9) return 'well overhead';
+    if (ft < 13) return 'double overhead';
+    if (ft < 19) return 'triple overhead';
+    return 'the size of a building';
+  }
+
+  function windName(kt, deg) {
+    if (kt < 3) return 'calm';
+    const a = Math.abs(deg);
+    if (a < 30) return 'offshore';
+    if (a < 70) return 'cross-offshore';
+    if (a < 110) return 'cross-shore';
+    if (a < 150) return 'cross-onshore';
+    return 'onshore';
+  }
+
+
+  // ---- The coast and the sea ------------------------------------------------
+  // World meters. x runs along the beach, y runs out to sea. Everything is sampled
+  // on one grid. Land has negative depth.
+  const GRID = { NX: 160, NY: 128, DX: 2.5, X0: -200, LX: 400, LY: 320 };
+  const GAM = 0.78; // a wave breaks when its height reaches this fraction of the depth
+
+  // A shoreline is a list of points sorted by x. Each carries its own seabed slope
+  // (percent), so one end of the beach can be steep and the other shallow.
+  const pts = (ys, slope) => ys.map((y, i) => ({ x: GRID.X0 + (i * GRID.LX) / (ys.length - 1), y, slope }));
+  const flat = (y) => Array.from({ length: 11 }, () => y);
+  // Features are things you drop on the seabed.
+  // Features are ellipses: r = half length, w = half width, ang = degrees.
+  //   reef:  a shallow platform with steep sides. depth = water over it.
+  //   bar:   a long soft mound of sand. depth = water over the crest.
+  //   rocks: sticks out of the water and stops waves. hgt = meters above the sea.
+  const FEATURE_DEFAULTS = {
+    reef: { type: 'reef', r: 40, w: 40, ang: 0, depth: 1 },
+    bar: { type: 'bar', r: 60, w: 20, ang: 0, depth: 1.2 },
+    rocks: { type: 'rocks', r: 14, w: 10, ang: 0, hgt: 2.5 },
+  };
+  const SPOTS = {
+    beach: { shore: pts([58, 61, 63, 60, 57, 58, 61, 63, 60, 58, 57], 3.2), slope: 3.2, barH: 1.6, barD: 90, barGap: 150, features: [] },
+    point: { shore: pts([230, 230, 228, 215, 150, 78, 60, 56, 55, 55, 55], 4.5), slope: 4.5, barH: 0, barD: 70, barGap: 150, features: [] },
+    reef: { shore: pts(flat(55), 3), slope: 3, barH: 0.3, barD: 60, barGap: 200, features: [{ type: 'reef', x: 10, y: 165, r: 50, w: 50, ang: 0, depth: 0.9 }] },
+    cove: { shore: pts([165, 130, 92, 70, 60, 56, 60, 70, 92, 130, 165], 3.5), slope: 3.5, barH: 0.8, barD: 60, barGap: 170, features: [] },
+  };
+  // A North Coast setup: a small rocky point, a reef off the end of it, sea stacks.
+  SPOTS.mendo = {
+    shore: pts([150, 148, 140, 118, 84, 64, 57, 55, 55, 56, 58], 4), slope: 4, barH: 0, barD: 70, barGap: 150,
+    features: [
+      { type: 'reef', x: 20, y: 150, r: 60, w: 32, ang: -25, depth: 1.1 },
+      { type: 'rocks', x: -140, y: 196, r: 18, w: 12, ang: 30, hgt: 8 },
+      { type: 'rocks', x: -112, y: 226, r: 9, w: 7, ang: 0, hgt: 4.5 },
+      { type: 'rocks', x: 150, y: 118, r: 11, w: 8, ang: -20, hgt: 3 },
+    ],
+  };
+  const CALM = { swell2Ft: 0, period2: 8, dir2Deg: -25, group: 0.7 };
+  const PRESETS = {
+    mendo: Object.assign({}, SPOTS.mendo, CALM, { swellFt: 6, period: 15, dirDeg: 14, windKt: 4, windDeg: 0, tide: -0.2 }),
+    glassy: Object.assign({}, SPOTS.point, CALM, { swellFt: 4, period: 14, dirDeg: 15, windKt: 3, windDeg: 0, tide: 0 }),
+    reef: Object.assign({}, SPOTS.reef, CALM, { swellFt: 5, period: 16, dirDeg: 5, windKt: 10, windDeg: 0, tide: -0.4 }),
+    bars: Object.assign({}, SPOTS.beach, CALM, { swellFt: 3.5, period: 11, dirDeg: -8, windKt: 6, windDeg: 20, tide: 0, swell2Ft: 1.5, period2: 8, dir2Deg: 25 }),
+    victory: Object.assign({}, SPOTS.beach, CALM, { swellFt: 9, period: 9, dirDeg: 0, windKt: 28, windDeg: 180, tide: 0, swell2Ft: 4, period2: 7, dir2Deg: 30 }),
+    big: Object.assign({}, SPOTS.point, CALM, { swellFt: 10, period: 18, dirDeg: 20, windKt: 6, windDeg: 0, tide: -0.2 }),
+    cove: Object.assign({}, SPOTS.cove, CALM, { swellFt: 4, period: 12, dirDeg: -12, windKt: 5, windDeg: 0, tide: 0.2 }),
+  };
+
+  // A smooth curve through the shoreline points (cubic Hermite, Catmull-Rom tangents).
+  function shoreY(sh, x) {
+    const n = sh.length;
+    if (x <= sh[0].x) return sh[0].y;
+    if (x >= sh[n - 1].x) return sh[n - 1].y;
+    let i = 0;
+    while (i < n - 2 && x > sh[i + 1].x) i++;
+    const p1 = sh[i], p2 = sh[i + 1], w = p2.x - p1.x;
+    const tan = (k) => {
+      const a = sh[Math.max(0, k - 1)], b = sh[Math.min(n - 1, k + 1)];
+      return (b.y - a.y) / Math.max(1e-6, b.x - a.x);
+    };
+    const t = (x - p1.x) / w, t2 = t * t, t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * p1.y + (t3 - 2 * t2 + t) * tan(i) * w + (-2 * t3 + 3 * t2) * p2.y + (t3 - t2) * tan(i + 1) * w;
+  }
+  // Seabed slope (percent) off a stretch of shore: blended between its two points.
+  function shoreSlope(sh, x) {
+    const n = sh.length;
+    if (x <= sh[0].x) return sh[0].slope;
+    if (x >= sh[n - 1].x) return sh[n - 1].slope;
+    let i = 0;
+    while (i < n - 2 && x > sh[i + 1].x) i++;
+    const t = (x - sh[i].x) / Math.max(1e-6, sh[i + 1].x - sh[i].x);
+    const u = t * t * (3 - 2 * t);
+    return sh[i].slope * (1 - u) + sh[i + 1].slope * u;
+  }
+
+  function buildDepth(inp) {
+    const { NX, NY, DX, X0 } = GRID;
+    const h = new Float32Array(NX * NY), reef = new Float32Array(NX * NY), rock = new Float32Array(NX * NY);
+    const sy = new Float32Array(NX), ss = new Float32Array(NX);
+    for (let i = 0; i < NX; i++) {
+      const x = X0 + (i + 0.5) * DX;
+      sy[i] = shoreY(inp.shore, x);
+      ss[i] = shoreSlope(inp.shore, x) / 100;
+    }
+    const feats = (inp.features || []).map((f) => {
+      const a = ((f.ang || 0) * Math.PI) / 180;
+      return Object.assign({ ca: Math.cos(a), sa: Math.sin(a) }, f, { w: f.w || f.r, hgt: f.hgt || 2.5 });
+    });
+    const hinf = 14;
+    const varied = inp.shore.some((p) => p.slope !== inp.shore[0].slope);
+    for (let j = 0; j < NY; j++) {
+      const y = (j + 0.5) * DX;
+      for (let i = 0; i < NX; i++) {
+        const x = X0 + (i + 0.5) * DX, k0 = j * NX + i;
+        // distance to the shoreline, positive at sea, and which bit of shore is nearest
+        const dv = y - sy[i];
+        let best = Math.abs(dv), bk = i;
+        const W = Math.min(48, Math.ceil(best / DX));
+        for (let k = Math.max(0, i - W); k <= Math.min(NX - 1, i + W); k++) {
+          const ddx = (k - i) * DX;
+          if (Math.abs(ddx) >= best) continue;
+          const dd = Math.hypot(ddx, y - sy[k]);
+          if (dd < best) {
+            best = dd;
+            bk = k;
+          }
+        }
+        const d = dv >= 0 ? best : -best;
+        // Slope here is a blend of the shore's slopes, weighted toward the nearest
+        // stretch. Taking only the nearest one leaves hard seams in the seabed.
+        let slope = ss[bk];
+        if (varied && d > 0) {
+          let sw = 0, sv = 0;
+          for (let k = 1; k < NX; k += 4) {
+            const ddx = (k - i) * DX, ddy = y - sy[k];
+            const q = ddx * ddx + ddy * ddy + 4;
+            const wgt = 1 / (q * q);
+            sw += wgt;
+            sv += wgt * ss[k];
+          }
+          slope = sv / sw;
+        }
+        let hh;
+        if (d >= 0) {
+          hh = hinf * (1 - Math.exp((-slope * d) / hinf)) + 0.018 * d;
+          if (inp.barH > 0) {
+            const q = (d - inp.barD) / 18;
+            hh -= inp.barH * Math.exp(-q * q) * (0.5 + 0.5 * Math.cos((2 * Math.PI * x) / inp.barGap + 0.8));
+            hh = Math.max(hh, Math.min(0.4, slope * d));
+          }
+        } else hh = Math.max(-5, 0.07 * d);
+        for (const f of feats) {
+          const fx = x - f.x, fy = y - f.y;
+          const u = (fx * f.ca + fy * f.sa) / f.r, v = (-fx * f.sa + fy * f.ca) / f.w;
+          const q = u * u + v * v;
+          if (q >= 4) continue;
+          const r = Math.sqrt(q);
+          if (f.type === 'bar') {
+            if (hh > 0) hh = Math.min(hh, f.depth + 1.1 * q + 0.5 * q * q);
+          } else if (r < 1.6) {
+            if (f.type === 'reef') {
+              if (hh > 0) hh = Math.min(hh, f.depth * (1 + 0.6 * q) + 9 * Math.pow(Math.max(0, r - 0.75), 2));
+              reef[k0] = Math.max(reef[k0], clamp((1.35 - r) / 0.5, 0, 1));
+            } else {
+              // rocks: a lumpy pile that breaks the surface
+              const lump = 0.12 * Math.sin(x * 0.9 + f.x) * Math.sin(y * 1.1 + f.y);
+              hh = Math.min(hh, Math.max(-f.hgt * (0.75 + 2 * Math.abs(lump)), (r + lump - 0.85) * 3.2 * f.hgt));
+              rock[k0] = Math.max(rock[k0], clamp((1.5 - r) / 0.55, 0, 1));
+            }
+          }
+        }
+        h[k0] = hh + inp.tide * 0.9;
+      }
+    }
+    return { h, reef, rock };
+  }
+
+  // One swell train over the depth grid.
+  //   T   travel time of the wave front to each cell (an eikonal solve, so the
+  //       fronts bend toward shallow water and wrap around headlands)
+  //   dx, dy   unit direction of travel
+  //   Hs  wave height if nothing ever broke (shoaling and refraction only)
+  //   M   primary swell only: the smallest set multiplier that is whitewater here
+  function solveSwell(h, period, heightFt, dirDeg, wantM) {
+    const { NX, NY, DX, X0 } = GRID;
+    const N = NX * NY;
+    const w = (2 * Math.PI) / period;
+    const cs = new Float32Array(N), cg = new Float32Array(N);
+    for (let k = 0; k < N; k++) {
+      const hh = Math.max(h[k], 0.25);
+      const k0 = (w * w) / G;
+      const kk = k0 / Math.sqrt(Math.tanh(k0 * hh)); // Eckart's approximation
+      const kh = kk * hh;
+      cs[k] = w / kk;
+      cg[k] = cs[k] * 0.5 * (1 + (2 * kh) / Math.sinh(Math.min(2 * kh, 40)));
+    }
+    const top = (NY - 1) * NX;
+    let cTop = 0, cgTop = 0;
+    for (let i = 0; i < NX; i++) {
+      cTop += cs[top + i] / NX;
+      cgTop += cg[top + i] / NX;
+    }
+    const c0 = (G * period) / (2 * Math.PI);
+    const sin0 = Math.sin((dirDeg * Math.PI) / 180);
+    const sinTop = clamp((sin0 * cTop) / c0, -0.95, 0.95); // Snell, deep water to the edge of the map
+
+    const T = new Float32Array(N).fill(1e9);
+    const fixed = new Uint8Array(N);
+    const xLo = sinTop >= 0 ? X0 : X0 + GRID.LX;
+    for (let i = 0; i < NX; i++) {
+      T[top + i] = ((X0 + (i + 0.5) * DX - xLo) * sinTop) / cTop;
+      fixed[top + i] = 1;
+    }
+    if (Math.abs(sinTop) > 0.02) {
+      // the side the swell enters from: assume the coast is uniform out there
+      const is = sinTop > 0 ? 0 : NX - 1;
+      for (let j = NY - 2; j >= 0; j--) {
+        const k = j * NX + is;
+        if (h[k] < 0.3) break;
+        const st = clamp((sinTop * cs[k]) / cTop, -0.95, 0.95);
+        T[k] = T[k + NX] + (DX * Math.sqrt(1 - st * st)) / cs[k];
+        fixed[k] = 1;
+      }
+    }
+    const upd = (i, j) => {
+      const k = j * NX + i;
+      if (fixed[k]) return;
+      const a = Math.min(i > 0 ? T[k - 1] : 1e9, i < NX - 1 ? T[k + 1] : 1e9);
+      const b = Math.min(j > 0 ? T[k - NX] : 1e9, j < NY - 1 ? T[k + NX] : 1e9);
+      if (a > 1e8 && b > 1e8) return;
+      const f = DX / cs[k];
+      const t = Math.abs(a - b) >= f ? Math.min(a, b) + f : (a + b + Math.sqrt(2 * f * f - (a - b) * (a - b))) / 2;
+      if (t < T[k]) T[k] = t;
+    };
+    for (let it = 0; it < 3; it++) {
+      for (let j = NY - 1; j >= 0; j--) for (let i = 0; i < NX; i++) upd(i, j);
+      for (let j = NY - 1; j >= 0; j--) for (let i = NX - 1; i >= 0; i--) upd(i, j);
+      for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) upd(i, j);
+      for (let j = 0; j < NY; j++) for (let i = NX - 1; i >= 0; i--) upd(i, j);
+    }
+
+    const dx = new Float32Array(N), dy = new Float32Array(N);
+    for (let j = 0; j < NY; j++)
+      for (let i = 0; i < NX; i++) {
+        const k = j * NX + i;
+        // at the map edges the difference spans one cell, not two
+        const i0 = Math.max(0, i - 1), i1 = Math.min(NX - 1, i + 1), j0 = Math.max(0, j - 1), j1 = Math.min(NY - 1, j + 1);
+        const gx = (T[j * NX + i1] - T[j * NX + i0]) / (i1 - i0);
+        const gy = (T[j1 * NX + i] - T[j0 * NX + i]) / (j1 - j0);
+        const n = Math.hypot(gx, gy) || 1;
+        dx[k] = gx / n; // T grows the way the wave travels
+        dy[k] = gy / n;
+      }
+
+    // March the energy flux shoreward row by row, letting it slide sideways with the rays.
+    const Hs = new Float32Array(N), HsShow = new Float32Array(N), M = wantM ? new Float32Array(N) : null;
+    const H0 = heightFt * FT;
+    const cosTop = Math.sqrt(1 - sinTop * sinTop);
+    const Htop = H0 * Math.sqrt(c0 / 2 / cgTop) * Math.sqrt(Math.sqrt(1 - sin0 * sin0) / cosTop);
+    let Gr = new Float32Array(NX), Gn = new Float32Array(NX);
+    const tr = new Float32Array(NX);
+    for (let i = 0; i < NX; i++) {
+      const k = top + i;
+      Gr[i] = Htop * Htop * cg[k] * Math.max(0.3, -dy[k]);
+      Hs[k] = HsShow[k] = Htop;
+      if (M) M[k] = Math.min(9, (GAM * Math.max(h[k], 0.05)) / Htop);
+    }
+    for (let j = NY - 2; j >= 0; j--) {
+      const src = (j + 1) * NX;
+      for (let i = 0; i < NX; i++) tr[i] = clamp(dx[src + i] / Math.max(0.3, -dy[src + i]), -0.95, 0.95);
+      for (let i = 0; i < NX; i++) {
+        const k = j * NX + i;
+        const tl = tr[Math.max(0, i - 1)], trr = tr[Math.min(NX - 1, i + 1)];
+        let g = Gr[i] * (1 - Math.abs(tr[i]));
+        if (tl > 0) g += Gr[Math.max(0, i - 1)] * tl;
+        if (trr < 0) g += Gr[Math.min(NX - 1, i + 1)] * -trr;
+        const hh = h[k];
+        if (hh <= 0.05) {
+          Gn[i] = 0;
+          Hs[k] = HsShow[k] = 0;
+          if (M) M[k] = 0;
+          continue;
+        }
+        Gn[i] = g;
+        const H = Math.sqrt(g / (cg[k] * Math.max(0.3, -dy[k])));
+        Hs[k] = H;
+        HsShow[k] = Math.min(H, GAM * hh * 1.25);
+        if (M) {
+          const m0 = H > 1e-3 ? Math.min(9, (GAM * hh) / H) : 9;
+          const t = tr[i], iu = clamp(i - (t > 0 ? 1 : -1), 0, NX - 1);
+          const mup = M[src + i] * (1 - Math.abs(t)) + M[src + iu] * Math.abs(t);
+          // Once broken, a wave stays white unless the water gets a lot deeper again.
+          M[k] = m0 < mup ? m0 : Math.min(m0, mup + (DX / 50) * clamp(m0 / Math.max(mup, 0.05) - 1.3, 0, 1));
+        }
+      }
+      // A little sideways leakage. Real waves do this (diffraction), and it keeps
+      // the rays from piling up into razor-thin streaks.
+      for (let i = 0; i < NX; i++) {
+        const k = j * NX + i;
+        if (h[k] <= 0.05) {
+          Gr[i] = 0;
+          continue;
+        }
+        const l = i > 0 && h[k - 1] > 0.05 ? Gn[i - 1] : Gn[i], r = i < NX - 1 && h[k + 1] > 0.05 ? Gn[i + 1] : Gn[i];
+        Gr[i] = Gn[i] + 0.2 * (l - 2 * Gn[i] + r);
+      }
+    }
+    // The height used for drawing gets blurred a little. Shadows behind rocks have
+    // razor edges in the math, and those look like torn paper when drawn as a surface.
+    const tmp = new Float32Array(N);
+    for (let pass = 0; pass < 3; pass++) {
+      tmp.set(HsShow);
+      for (let j = 1; j < NY - 1; j++)
+        for (let i = 1; i < NX - 1; i++) {
+          const k = j * NX + i;
+          if (h[k] <= 0.05) continue;
+          let sum = 0, cnt = 0;
+          for (let dj = -1; dj <= 1; dj++)
+            for (let di = -1; di <= 1; di++) {
+              const kk = k + dj * NX + di;
+              if (h[kk] > 0.05) {
+                sum += tmp[kk];
+                cnt++;
+              }
+            }
+          HsShow[k] = Math.min(sum / cnt, GAM * h[k] * 1.25);
+        }
+    }
+    // out: how travel time grows per meter beyond the map, for drawing past its edges
+    return { T, dx, dy, Hs, HsShow, M, w, period, out: [sinTop / cTop, -cosTop / cTop] };
+  }
+
+  function buildSim(inp) {
+    const { h, reef, rock } = buildDepth(inp);
+    const sw1 = solveSwell(h, inp.period, inp.swellFt, inp.dirDeg, true);
+    const sw2 = inp.swell2Ft > 0.05 ? solveSwell(h, inp.period2, inp.swell2Ft, inp.dir2Deg, false) : null;
+    const offshore = Math.cos((inp.windDeg * Math.PI) / 180); // 1 offshore, -1 onshore
+    const wn = clamp(inp.windKt / 30, 0, 1);
+    const chop = clamp(wn * (0.12 + (0.88 * (1 - offshore)) / 2) + (sw2 ? 0.04 * inp.swell2Ft : 0), 0, 1);
+    return {
+      inp, h, reef, rock, sw1, sw2, M: sw1.M, offshore, chop,
+      windName: windName(inp.windKt, inp.windDeg),
+      grp: inp.group, N1: 5 + inp.period * 0.25, // waves per set cycle
+    };
+  }
+
+  function sample(arr, x, y) {
+    const { NX, NY, DX, X0 } = GRID;
+    const fi = clamp((x - X0) / DX - 0.5, 0, NX - 1.001), fj = clamp(y / DX - 0.5, 0, NY - 1.001);
+    const i = Math.floor(fi), j = Math.floor(fj), a = fi - i, b = fj - j, k = j * NX + i;
+    return (arr[k] * (1 - a) + arr[k + 1] * a) * (1 - b) + (arr[k + NX] * (1 - a) + arr[k + NX + 1] * a) * b;
+  }
+
+  // Sets. Wave number n gets a size multiplier. The same formula runs in the map
+  // shader, so keep the two in step.
+  function setMult(sim, n) {
+    return 1 + sim.grp * (0.38 * Math.cos((6.2832 * n) / sim.N1) + 0.2 * Math.cos((6.2832 * n) / (sim.N1 * 0.37) + 1.3));
+  }
+  // Multiplier of wave n when its crest passes (x, y), second swell included.
+  function waveAt(sim, x, y, n) {
+    let m = setMult(sim, n);
+    if (sim.sw2) {
+      const tArr = sample(sim.sw1.T, x, y) + (6.2832 * n) / sim.sw1.w;
+      const r2 = clamp(sample(sim.sw2.HsShow, x, y) / Math.max(sample(sim.sw1.HsShow, x, y), 0.08), 0, 1.2);
+      m += r2 * Math.cos(sim.sw2.w * (tArr - sample(sim.sw2.T, x, y)));
+    }
+    return Math.max(0, m);
+  }
+
+  // What a surfer gets from a wave of multiplier m at (x, y). Everything is read off
+  // the simulated fields: the peel angle is the angle between the wave crest and the
+  // line along which waves of this size start to break.
+  function rideCondAt(sim, x, y, m, trace) {
+    const h = sample(sim.h, x, y);
+    const Hs = sample(sim.sw1.Hs, x, y);
+    let dx = sample(sim.sw1.dx, x, y), dy = sample(sim.sw1.dy, x, y);
+    const dn = Math.hypot(dx, dy) || 1;
+    dx /= dn;
+    dy /= dn;
+    const ex = -dy, ey = dx; // along the crest. On screen this points right for a wave heading at the beach.
+    const D = 7.5;
+    const grad = (px, py) => [(sample(sim.M, px + D, py) - sample(sim.M, px - D, py)) / (2 * D), (sample(sim.M, px, py + D) - sample(sim.M, px, py - D)) / (2 * D)];
+    const cot = (px, py) => {
+      const g = grad(px, py);
+      const ddx = sample(sim.sw1.dx, px, py), ddy = sample(sim.sw1.dy, px, py);
+      const ge = g[0] * -ddy + g[1] * ddx, gd = g[0] * ddx + g[1] * ddy;
+      const al = clamp(Math.atan2(Math.abs(ge), Math.abs(gd)), (14 * Math.PI) / 180, (70 * Math.PI) / 180);
+      return { cot: 1 / Math.tan(al), ge };
+    };
+    const here = cot(x, y);
+    const peelSign = here.ge >= 0 ? 1 : -1;
+    const Hb = Math.min(m * Hs, GAM * Math.max(h, 0.1) * 1.15);
+    const period = sim.inp.period;
+    const L0 = (G * period * period) / (2 * Math.PI);
+    const bed = Math.max(0.005, (sample(sim.h, x - 6 * dx, y - 6 * dy) - sample(sim.h, x + 6 * dx, y + 6 * dy)) / 12);
+    const xi = bed / Math.sqrt(Math.max(Hb, 0.05) / L0);
+    const hollow = clamp((xi - 0.3) / 0.9 + 0.25 * sim.offshore * Math.min(1, sim.inp.windKt / 12), 0, 1);
+
+    let len = 80, peelRatio = here.cot, spread = 0;
+    if (trace) {
+      // walk the break line in the direction the wave peels
+      const level = sample(sim.M, x, y);
+      let px = x, py = y, steps = 0, sum = 0, sum2 = 0, cnt = 0;
+      const { X0, LX, LY } = GRID;
+      for (; steps < 110; steps++) {
+        const g = grad(px, py);
+        const gn = Math.hypot(g[0], g[1]);
+        if (gn < 1e-5) break;
+        let tx = -g[1] / gn, ty = g[0] / gn;
+        if ((tx * ex + ty * ey) * peelSign < 0) {
+          tx = -tx;
+          ty = -ty;
+        }
+        px += tx * 4;
+        py += ty * 4;
+        const err = clamp((sample(sim.M, px, py) - level) / gn, -3, 3); // pull back onto the line
+        px -= (g[0] / gn) * err;
+        py -= (g[1] / gn) * err;
+        if (px < X0 + 8 || px > X0 + LX - 8 || py > LY - 8 || py < 4 || sample(sim.h, px, py) < 0.4) break;
+        if (cnt < 22) {
+          const c = clamp(cot(px, py).cot, 0.4, 3.6);
+          sum += c;
+          sum2 += c * c;
+          cnt++;
+        }
+      }
+      len = clamp(steps * 4, 30, 420);
+      if (cnt > 2) {
+        const mean = sum / cnt;
+        peelRatio = 0.4 * clamp(here.cot, 0.4, 3.6) + 0.6 * mean;
+        spread = Math.sqrt(Math.max(0, sum2 / cnt - mean * mean)) / mean;
+      }
+    }
+    return {
+      x, y, m, h, Hb, faceFt: Hb / FT, xi, hollow, chop: sim.chop, clean: 1 - sim.chop, offshore: sim.offshore,
+      breaker: xi < 0.4 ? 'spilling' : xi < 2 ? 'plunging' : 'surging',
+      peelRatio, peelSign, alphaDeg: (Math.atan(1 / peelRatio) * 180) / Math.PI,
+      sectiony: clamp(0.08 + 0.6 * spread + 0.3 * sim.chop, 0.05, 0.6),
+      steep: m / Math.max(sample(sim.M, x, y), 0.02), // 1 = breaking right here
+      brk: { rideMin: len, rideMax: len }, len,
+    };
+  }
+
+  const shapeScore = (pr) => (pr < 0.8 ? 0.6 : pr < 1.4 ? 1 : pr < 1.7 ? 0.75 : pr < 2.2 ? 0.3 : 0.1);
+
+  // Scan the break line of a good set wave for the best place to sit. A single
+  // point can flatter a wave, so the top candidates get their whole ride line
+  // traced before one is picked.
+  function spotScore(c, traced) {
+    const size = Math.pow(clamp((c.faceFt - 1) / 4, 0.02, 1), 0.7);
+    return size * shapeScore(c.peelRatio) * (0.7 + 0.3 * c.hollow) * (traced ? clamp(c.len / 120, 0.35, 1) : 1);
+  }
+  function bestSpot(sim) {
+    const { NX, NY, DX, X0 } = GRID;
+    const m = 1 + 0.3 * sim.grp;
+    const cands = [];
+    for (let j = 6; j < NY - 8; j += 2)
+      for (let i = 12; i < NX - 12; i += 2) {
+        const k = j * NX + i;
+        const r = m / Math.max(sim.M[k], 0.02);
+        if (sim.h[k] < 0.5 || r < 0.86 || r > 0.98) continue;
+        const x = X0 + (i + 0.5) * DX, y = (j + 0.5) * DX;
+        cands.push([spotScore(rideCondAt(sim, x, y, m, false), false), x, y]);
+      }
+    cands.sort((p, q) => q[0] - p[0]);
+    let best = null, bestScore = -1;
+    for (const c of cands.slice(0, 24)) {
+      const full = rideCondAt(sim, c[1], c[2], m, true);
+      const sc = spotScore(full, true);
+      if (sc > bestScore) {
+        bestScore = sc;
+        best = full;
+      }
+    }
+    return best;
+  }
+
+  function report(sim, spot) {
+    if (!spot || spot.faceFt < 1)
+      return { rating: 0, verdict: 'It is flat. The ocean is taking the day off. So it goes.', peelName: 'nothing to peel', sizeName: 'flat' };
+    const pr = spot.peelRatio;
+    const peelName = pr < 0.8 ? 'slow and fat' : pr < 1.35 ? 'peeling nicely' : pr < 1.7 ? 'fast and racy' : 'closing out';
+    const size = clamp((spot.faceFt - 1) / 4, 0, 1);
+    let rating = 5 * Math.pow(size, 0.7) * (0.25 + 0.35 * spot.clean + 0.4 * shapeScore(pr));
+    rating = Math.round(rating * 2) / 2;
+    let verdict;
+    if (spot.chop > 0.6) verdict = 'The wind is blowing from the sea and has ruined everything. It does that.';
+    else if (pr >= 1.7) verdict = 'The whole wave breaks at once, like a dropped tray of dishes. Give it a sandbar, a reef, or a bend in the coast.';
+    else if (spot.hollow > 0.6 && spot.clean > 0.7 && spot.faceFt >= 3) verdict = 'Hollow and clean. People quit jobs over days like this.';
+    else if (spot.faceFt < 3) verdict = 'Small and tidy. Good for modest ambitions.';
+    else if (rating >= 3.5) verdict = 'Good surf. Somebody will lie about it later and say it was better.';
+    else verdict = 'Perfectly decent surf. Nobody will write a song about it.';
+    if (spot.faceFt >= 13) verdict = 'It is very large. Think it over. ' + verdict;
+    return { rating, verdict, peelName, sizeName: sizeName(spot.faceFt) };
+  }
+
+  // ---- Riding -------------------------------------------------------------
+  // Coordinates travel with the wave. s = meters along the crest (the curl chases you
+  // in +s). y = meters up the face from the trough. In this frame the water itself
+  // flows up the face at the wave speed c. The board slides through the water along
+  // its heading th at speed q, so its motion over the face is (q cos th, c + q sin th).
+  // To hold your height you must point downhill, and gravity pays you for it.
+
+  function faceLen(r, s) {
+    const d = s - r.sC;
+    if (d >= 0) return r.Ymax * (0.5 + 0.5 * Math.exp(-d / r.Lsh));
+    return r.Ymax * 0.85 * clamp(1 + d / (2 * r.Lsh), 0.5, 1);
+  }
+
+  function slopeAt(r, d, u) {
+    let prof;
+    if (u <= -0.3) prof = 0;
+    else if (u < 0) prof = 0.3 * (1 + u / 0.3);
+    else prof = 0.3 + 0.7 * Math.pow(Math.min(u, 1), 1.2);
+    const shoulder = 0.4 + 0.6 * Math.exp(-Math.max(d, 0) / r.Lsh);
+    return r.Sbase * prof * shoulder;
+  }
+
+  function createRide(cond, hMult, d0, rand) {
+    rand = rand || Math.random;
+    const Hb = Math.max(0.2, cond.Hb * hMult);
+    const c = Math.sqrt((G * Hb) / 0.78);
+    const barrel = clamp((cond.hollow - 0.35) / 0.65, 0, 1);
+    const r = {
+      Hb, c,
+      Vp: c * cond.peelRatio,
+      k: 0.0675 / Hb, // drag. Bigger waves, bigger everything.
+      Ymax: 2 * Hb, // face length, stretched a bit so there is room to play
+      Lsh: 6 * Hb + 4, // how quickly the wall fades into shoulder
+      hollow: cond.hollow, chop: cond.chop, sectiony: cond.sectiony,
+      Sbase: (0.6 + 0.4 * cond.hollow) * (1 - 0.25 * cond.chop),
+      B: barrel > 0 ? Hb * 3.5 * barrel + 1 : 0, // barrel length ahead of the curl
+      len: cond.brk.rideMin + rand() * (cond.brk.rideMax - cond.brk.rideMin),
+      sC: 0, s: d0, y: 0, q: c * 1.3, th: -0.85,
+      t: 0, score: 0, dist: 0, barrelT: 0, inBarrel: false, turns: 0, maxSpeed: 0,
+      lastTroughU: 1, prevVy: -1, over: null,
+      sizeF: 0.6 + Hb * 0.5,
+      ph1: rand() * 6.28, ph2: rand() * 6.28,
+    };
+    r.y = 0.78 * faceLen(r, r.s);
+    return r;
+  }
+
+  // inp: { up, down, stall }. Returns a list of events for the UI.
+  function stepRide(r, dt, inp, rand) {
+    rand = rand || Math.random;
+    const ev = [];
+    if (r.over) return ev;
+    r.t += dt;
+
+    const sect = 1 + r.sectiony * (0.6 * Math.sin(r.sC * 0.11 + r.ph1) + 0.4 * Math.sin(r.sC * 0.29 + r.ph2));
+    r.sC += r.Vp * sect * dt;
+
+    const turn = 2.8;
+    if (inp.up) r.th += turn * dt;
+    if (inp.down) r.th -= turn * dt;
+    r.th += (rand() - 0.5) * 2 * r.chop * 0.9 * Math.sqrt(dt);
+    r.th = clamp(r.th, -1.4, 1.25);
+
+    let d = r.s - r.sC;
+    let Y = faceLen(r, r.s);
+    let u = r.y / Y;
+    const S = slopeAt(r, d, u);
+    const drag = r.k * (inp.stall ? 4 : 1);
+    r.q += (-G * S * Math.sin(r.th) - drag * r.q * r.q) * dt;
+    r.q = Math.max(r.q, 0.3);
+
+    const vs = r.q * Math.cos(r.th);
+    const vy = r.c + r.q * Math.sin(r.th);
+    r.s += vs * dt;
+    r.y += vy * dt;
+    r.vs = vs;
+    r.vy = vy;
+    r.dist += vs * dt;
+    r.score += vs * dt * 3 * r.sizeF;
+    r.maxSpeed = Math.max(r.maxSpeed, r.q);
+
+    d = r.s - r.sC;
+    Y = faceLen(r, r.s);
+    u = r.y / Y;
+    r.u = u;
+    r.d = d;
+
+    // Turns: an apex high on the face, after a real trip to the bottom.
+    if (r.prevVy > 0 && vy <= 0) {
+      if (u > 0.7 && u - r.lastTroughU > 0.35 && r.q > 1.2 * r.c) {
+        const lip = u > 0.9;
+        const pts = Math.round(150 * (r.q / r.c) * r.sizeF * (lip ? 1.5 : 1));
+        r.score += pts;
+        r.turns++;
+        r.lastTroughU = 1;
+        ev.push({ type: 'turn', label: lip ? 'Off the lip' : 'Snap', pts });
+      }
+    } else if (r.prevVy < 0 && vy >= 0) {
+      r.lastTroughU = Math.min(r.lastTroughU, u);
+    }
+    r.prevVy = vy;
+
+    const wasIn = r.inBarrel;
+    r.inBarrel = r.B > 0 && d >= -0.5 && d <= r.B && u > 0.2 && u < 0.9;
+    if (r.inBarrel) {
+      r.barrelT += dt;
+      r.score += 400 * r.sizeF * dt;
+      if (!wasIn) ev.push({ type: 'barrel' });
+    }
+
+    let reason = null;
+    if (d < -(0.8 + 0.3 * r.Hb)) reason = 'foam';
+    else if (r.B > 0 && d >= 0 && d < r.B * 0.5 && u > 0.93) reason = 'lip';
+    else if (u > 1.08) reason = 'kickout';
+    else if (r.s >= r.len) reason = 'made';
+    else if (r.y < -3 * r.Ymax) reason = 'outran';
+    if (reason) {
+      if (reason === 'made') r.score += 500 * r.sizeF;
+      r.score = Math.round(r.score);
+      r.over = reason;
+      ev.push({ type: 'end', reason });
+    }
+    return ev;
+  }
+
+  return {
+    G, FT, GAM, GRID, SPOTS, PRESETS, FEATURE_DEFAULTS, clamp, sizeName, windName, shoreY, shoreSlope, buildSim, sample, setMult, waveAt,
+    rideCondAt, bestSpot, report, faceLen, slopeAt, createRide, stepRide,
+  };
+});

@@ -1,0 +1,1014 @@
+// Swell game: controls, the lineup, and the HUD.
+// Physics and the swell simulation live in model.js. The map is painted by
+// mapview.js and the ride by ride3d.js. The 2D canvas here sits on top of both
+// and only carries handles, markers, the score and messages.
+import './model.js';
+import { createRideView } from './ride3d.js';
+import { createMapView } from './mapview.js';
+
+(function () {
+  'use strict';
+  const S = window.Swell;
+  const clamp = S.clamp;
+  const GRID = S.GRID;
+  const $ = (id) => document.getElementById(id);
+  const canvas = $('view');
+  const ctx = canvas.getContext('2d');
+  const view3d = createRideView($('view3d'));
+  const mapView = createMapView($('viewmap'));
+  const params = new URLSearchParams(window.location.search);
+  const AUTO = params.has('auto'); // debug: skip the lineup and let an autopilot surf
+
+  let W = 800, H = 600;
+  // map: world meters (x along the beach, y out to sea) to canvas pixels, through the 3D camera
+  const PJ = (x, y) => mapView.project(x, y, 0);
+  function resize() {
+    const r = canvas.getBoundingClientRect();
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    W = Math.max(320, r.width);
+    H = Math.max(240, r.height);
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    view3d.resize(W, H);
+    mapView.resize(W, H);
+  }
+  window.addEventListener('resize', resize);
+
+  // ---- Inputs ----------------------------------------------------------------
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  let inputs = clone(S.PRESETS.mendo);
+  try {
+    const saved = JSON.parse(window.localStorage.getItem('swell.inputs') || 'null');
+    if (saved && Array.isArray(saved.shore) && saved.shore.length >= 3 && typeof saved.shore[0] === 'object' && Array.isArray(saved.features)) inputs = Object.assign(inputs, saved);
+  } catch (e) { /* no saved coast. fine. */ }
+  if (params.get('preset') && S.PRESETS[params.get('preset')]) inputs = clone(S.PRESETS[params.get('preset')]);
+  if (params.get('inputs')) Object.assign(inputs, JSON.parse(params.get('inputs'))); // debug: override anything, as JSON
+
+  const side = (d) => (d === 0 ? 'straight in' : Math.abs(d) + '° from the ' + (d > 0 ? 'left' : 'right'));
+  const FIELDS = [
+    ['swell', 'swellFt', (v) => v.toFixed(1) + ' ft'],
+    ['period', 'period', (v) => v.toFixed(1) + ' s'],
+    ['dir', 'dirDeg', side],
+    ['group', 'group', (v) => (v < 0.25 ? 'steady' : v < 0.6 ? 'some sets' : v < 0.85 ? 'clear sets' : 'feast or famine')],
+    ['swell2', 'swell2Ft', (v) => (v < 0.1 ? 'off' : v.toFixed(1) + ' ft')],
+    ['period2', 'period2', (v) => v.toFixed(1) + ' s'],
+    ['dir2', 'dir2Deg', side],
+    ['wind', 'windKt', (v) => v + ' kt'],
+    ['windDir', 'windDeg', (v) => S.windName(99, v)],
+    ['tide', 'tide', (t) => (t < -0.6 ? 'low' : t < -0.2 ? 'lowish' : t <= 0.2 ? 'mid' : t <= 0.6 ? 'highish' : 'high')],
+    ['slope', 'slope', (v) => v.toFixed(1) + ' %'],
+    ['barH', 'barH', (v) => (v < 0.05 ? 'none' : v.toFixed(1) + ' m')],
+    ['barD', 'barD', (v) => v + ' m out'],
+    ['barGap', 'barGap', (v) => v + ' m'],
+  ];
+
+  let sim = null, spot = null, rep = null, dirty = true;
+
+  function stars(r) {
+    let s = '';
+    for (let i = 1; i <= 5; i++) s += r >= i ? '★' : r >= i - 0.5 ? '⯪' : '☆';
+    return s;
+  }
+  function syncControls() {
+    for (const [id, key, fmt] of FIELDS) {
+      $(id).value = inputs[key];
+      $(id + 'Val').textContent = fmt(inputs[key]);
+    }
+  }
+  let activePreset = null; // { b: the button, js: the inputs it produced }
+  function recompute() {
+    dirty = false;
+    sim = S.buildSim(inputs);
+    spot = S.bestSpot(sim);
+    rep = S.report(sim, spot);
+    mapView.setSim(sim);
+    $('rStars').textContent = stars(rep.rating);
+    if (spot) {
+      $('rFace').textContent = spot.faceFt.toFixed(1) + ' ft, ' + rep.sizeName;
+      $('rBreaker').textContent = spot.breaker + (spot.hollow > 0.6 ? ', hollow' : spot.hollow < 0.2 ? ', soft' : '') + ' in ' + spot.h.toFixed(1) + ' m of water';
+      $('rPeel').textContent = rep.peelName + ', ' + (spot.peelSign > 0 ? 'rights' : 'lefts') + ' (' + spot.alphaDeg.toFixed(0) + '° peel, ' + Math.round(spot.len) + ' m)';
+    } else {
+      $('rFace').textContent = 'nothing breaking';
+      $('rBreaker').textContent = '';
+      $('rPeel').textContent = '';
+    }
+    $('rWind').textContent =
+      sim.windName === 'calm' ? 'calm, glassy' : inputs.windKt + ' kt ' + sim.windName + (sim.chop > 0.5 ? ', blown out' : sim.chop > 0.25 ? ', bumpy' : ', clean');
+    $('rSets').textContent = 'about ' + Math.round(sim.N1) + ' waves a cycle, ' + inputs.period + ' s apart';
+    $('rVerdict').textContent = rep.verdict;
+    const js = JSON.stringify(inputs);
+    if (activePreset && activePreset.js === null) activePreset.js = js;
+    document.querySelectorAll('[data-preset]').forEach((b) => b.classList.toggle('on', !!activePreset && activePreset.b === b && activePreset.js === js));
+    if (!AUTO)
+      try {
+        window.localStorage.setItem('swell.inputs', js);
+      } catch (e) { /* fine */ }
+    if (S.sample(sim.h, me.x, me.y) < 0.5) placeMe();
+  }
+
+  for (const [id, key, fmt] of FIELDS) {
+    $(id).addEventListener('input', () => {
+      inputs[key] = parseFloat($(id).value);
+      $(id + 'Val').textContent = fmt(inputs[key]);
+      if (key === 'slope') {
+        // the main slider sets every stretch of shore at once
+        for (const p of inputs.shore) p.slope = inputs.slope;
+        renderInspector();
+      }
+      dirty = true;
+    });
+    $(id).addEventListener('change', () => $(id).blur());
+  }
+  document.querySelectorAll('[data-preset]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const name = b.getAttribute('data-preset');
+      activePreset = name === 'dice' ? null : { b, js: null };
+      if (name === 'dice') {
+        const R = Math.random;
+        Object.assign(inputs, {
+          swellFt: Math.round((1 + R() * R() * 11) * 2) / 2,
+          period: Math.round(6 + R() * 13),
+          dirDeg: Math.round((R() - 0.5) * 60),
+          group: Math.round(R() * 10) / 10,
+          swell2Ft: R() < 0.5 ? 0 : Math.round(R() * 8) / 2,
+          period2: Math.round(5 + R() * 8),
+          dir2Deg: Math.round((R() - 0.5) * 70),
+          windKt: Math.round(R() * R() * 30),
+          windDeg: Math.round((R() * 180) / 5) * 5,
+          tide: Math.round((R() * 2 - 1) * 10) / 10,
+        });
+      } else {
+        inputs = clone(S.PRESETS[name]);
+        sel = null;
+      }
+      renderInspector();
+      syncControls();
+      recompute();
+      placeMe();
+      b.blur();
+    });
+  });
+
+  // ---- Keys --------------------------------------------------------------------
+  const keys = {};
+  const GAME_KEYS = [' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'];
+  window.addEventListener('keydown', (e) => {
+    const k = (e.key || '').toLowerCase();
+    if ((k === 'delete' || k === 'backspace') && sel && mode === 'lineup') {
+      e.preventDefault();
+      removeSel();
+      return;
+    }
+    if (GAME_KEYS.indexOf(k) < 0) return;
+    e.preventDefault();
+    const act = document.activeElement;
+    if (act && act !== document.body && act.blur) act.blur();
+    if (!keys[k] && k === ' ') onSpace();
+    keys[k] = true;
+  });
+  window.addEventListener('keyup', (e) => {
+    keys[(e.key || '').toLowerCase()] = false;
+  });
+  const kUp = () => keys.arrowup || keys.w;
+  const kDown = () => keys.arrowdown || keys.s;
+  const kLeft = () => keys.arrowleft || keys.a;
+  const kRight = () => keys.arrowright || keys.d;
+
+  // ---- Session -------------------------------------------------------------------
+  let best = 0;
+  try {
+    best = parseInt(window.localStorage.getItem('swell.best') || '0', 10) || 0;
+  } catch (e) { /* private mode. fine. */ }
+  const session = { score: 0, waves: 0, wipeouts: 0 };
+  let mode = 'lineup'; // lineup | ride | wipeout | summary
+  let ride = null, rideCond = null, fx = null, summary = null, wipeT = 0;
+  let clock = 0;
+
+  // ---- Lineup ----------------------------------------------------------------------
+  const me = { x: 0, y: 150, push: 0, px: 0, py: 0, lastN: null, heading: Math.PI / 2, paddling: false };
+  let msg = '', msgT = 0;
+  const say = (t) => {
+    msg = t;
+    msgT = 2.8;
+  };
+  function placeMe() {
+    if (spot) {
+      // a few meters outside the peak, where a set wave is about to stand up
+      const dx = S.sample(sim.sw1.dx, spot.x, spot.y), dy = S.sample(sim.sw1.dy, spot.x, spot.y);
+      me.x = spot.x - dx * 4;
+      me.y = spot.y - dy * 4;
+    } else {
+      me.x = 0;
+      me.y = 200;
+    }
+    me.lastN = null;
+  }
+
+  // The next few waves that will pass under a point: how big, and whether they will
+  // have broken by the time they get there.
+  function forecast(x, y, count) {
+    const T1 = S.sample(sim.sw1.T, x, y), Hs = S.sample(sim.sw1.Hs, x, y), M = Math.max(S.sample(sim.M, x, y), 0.02);
+    const turns = (sim.sw1.w * (clock - T1)) / 6.2832;
+    const n0 = Math.ceil(turns);
+    const out = [];
+    for (let k = 0; k < count; k++) {
+      const m = S.waveAt(sim, x, y, n0 + k);
+      out.push({ n: n0 + k, m, ft: (m * Hs) / S.FT, steep: m / M, eta: ((n0 + k - turns) * 6.2832) / sim.sw1.w });
+    }
+    return { turns, waves: out };
+  }
+
+  // How high the water stands at a spot right now. Mirrors wave() in mapview.js, roughly.
+  function waterLift(x, y) {
+    const a = sim.sw1, ph = a.w * (clock - S.sample(a.T, x, y));
+    const n = Math.round(ph / 6.2832), loc = ph - n * 6.2832;
+    const m = S.waveAt(sim, x, y, n), brk = m / Math.max(S.sample(sim.M, x, y), 0.02);
+    const crest = Math.pow(0.5 + 0.5 * Math.cos(loc), 1.3 + 5.7 * clamp(brk, 0, 1));
+    return m * S.sample(a.HsShow, x, y) * crest * (brk > 1 ? 0.55 : 1);
+  }
+  function stepLineup(dt) {
+    const sp = 4.5;
+    // W is always "up the screen", whichever way the camera is turned
+    const kx = (kRight() ? sp : 0) - (kLeft() ? sp : 0), ky = (kUp() ? sp : 0) - (kDown() ? sp : 0);
+    const ya = (cam.yaw * Math.PI) / 180;
+    let vx = kx * Math.cos(ya) + ky * Math.sin(ya), vy = ky * Math.cos(ya) - kx * Math.sin(ya);
+    me.paddling = !!(kx || ky);
+    // paddling, face where you are going. Waiting, face the waves.
+    if (me.paddling) me.heading = Math.atan2(vy, vx);
+    else me.heading = Math.atan2(-S.sample(sim.sw1.dy, me.x, me.y), -S.sample(sim.sw1.dx, me.x, me.y));
+    if (me.push > 0) {
+      me.push -= dt;
+      vx += me.px;
+      vy += me.py;
+    }
+    const nx = clamp(me.x + vx * dt, GRID.X0 + 6, GRID.X0 + GRID.LX - 6), ny = clamp(me.y + vy * dt, 4, GRID.LY - 8);
+    if (S.sample(sim.h, nx, ny) > 0.45) {
+      me.x = nx;
+      me.y = ny;
+    }
+    // did a wave just pass? If it was whitewater, it takes you with it for a bit.
+    const n = Math.floor((sim.sw1.w * (clock - S.sample(sim.sw1.T, me.x, me.y))) / 6.2832);
+    if (me.lastN !== null && n > me.lastN) {
+      const steep = S.waveAt(sim, me.x, me.y, n) / Math.max(S.sample(sim.M, me.x, me.y), 0.02);
+      if (steep > 1.08) {
+        me.push = 0.7;
+        me.px = S.sample(sim.sw1.dx, me.x, me.y) * 14;
+        me.py = S.sample(sim.sw1.dy, me.x, me.y) * 14;
+        say('Whitewater. You are sitting too far in for that one.');
+      }
+    }
+    me.lastN = n;
+    if (msgT > 0) msgT -= dt;
+  }
+
+  function tryCatch() {
+    const f = forecast(me.x, me.y, 1);
+    const frac = f.turns - Math.floor(f.turns);
+    if (frac > 0.07 && frac < 0.78) return say('No wave under you. Wait for a line to reach you.');
+    const n = frac <= 0.07 ? Math.floor(f.turns) : Math.ceil(f.turns);
+    const m = S.waveAt(sim, me.x, me.y, n);
+    const c = S.rideCondAt(sim, me.x, me.y, m, true);
+    if (c.steep > 1.06) return say('That one has already broken here. Paddle further out.');
+    if (c.steep < 0.72) return say('Not steep enough here. It rolls under you. Paddle in, or wait for a bigger one.');
+    if (c.Hb < 0.25) return say('There is not enough wave there to stand up on.');
+    startRide(c, clamp((1 - c.steep) * 40 + 3, 2.5, 14));
+    if (frac > 0.07 && frac < 0.86) ride.q *= 0.8; // paddled early, slow takeoff
+  }
+  function startRide(c, d0) {
+    rideCond = c;
+    ride = S.createRide(c, 1, d0, Math.random);
+    fx = { trail: [], floats: [], barrelGlow: 0 };
+    view3d.start(ride, c);
+    // the 3D view always draws a wave peeling to the right. For a left, flip the picture.
+    $('view3d').style.transform = c.peelSign < 0 ? 'scaleX(-1)' : '';
+    mode = 'ride';
+  }
+  function onSpace() {
+    if (mode === 'lineup') tryCatch();
+    else if (mode === 'summary') mode = 'lineup';
+  }
+
+  // ---- Editing the coast ---------------------------------------------------------------
+  // sel is { type: 'shore' | 'feat', i }. mouse.drag is that, or a shape handle
+  // { type: 'len' | 'wid', i } on the selected feature.
+  const mouse = { x: 0, y: 0, inside: false, drag: null };
+  let sel = null;
+  const FEAT_NAME = { reef: 'Reef', bar: 'Sandbar', rocks: 'Rocks' };
+  const FEAT_COLOR = { reef: '#ffb38a', bar: '#ffe9a8', rocks: '#d5dde2' };
+  const FEAT_MAX = { reef: [140, 110], bar: [180, 70], rocks: [70, 50] }; // longest half length, widest half width
+  const same = (a, b) => a && b && a.type === b.type && a.i === b.i;
+  const selObj = () => (sel ? (sel.type === 'shore' ? inputs.shore[sel.i] : inputs.features[sel.i]) : null);
+  // where the two shape handles of a feature sit, in world meters
+  function shapeHandles(f) {
+    const a = ((f.ang || 0) * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+    return { len: [f.x + ca * f.r, f.y + sa * f.r], wid: [f.x - sa * f.w, f.y + ca * f.w] };
+  }
+  // the little x that deletes the selected thing
+  function deleteSpot() {
+    const o = selObj();
+    if (!o) return null;
+    const p = PJ(o.x, o.y);
+    return [p[0] + 17, p[1] - 17];
+  }
+
+  function grabAt(mx, my) {
+    let hit = null, bestD = 14;
+    const near = (wx, wy, id) => {
+      const p = PJ(wx, wy);
+      const d = Math.hypot(mx - p[0], my - p[1]);
+      if (d < bestD) {
+        bestD = d;
+        hit = id;
+      }
+    };
+    near(me.x, me.y, { type: 'me' });
+    inputs.features.forEach((f, i) => near(f.x, f.y, { type: 'feat', i }));
+    inputs.shore.forEach((p, i) => near(p.x, p.y, { type: 'shore', i }));
+    if (sel && sel.type === 'feat' && inputs.features[sel.i]) {
+      const hs = shapeHandles(inputs.features[sel.i]);
+      bestD = Math.min(bestD, 11);
+      near(hs.len[0], hs.len[1], { type: 'len', i: sel.i });
+      near(hs.wid[0], hs.wid[1], { type: 'wid', i: sel.i });
+    }
+    return hit;
+  }
+  function removeSel() {
+    if (!sel) return;
+    if (sel.type === 'feat') inputs.features.splice(sel.i, 1);
+    else if (inputs.shore.length > 3 && sel.i > 0 && sel.i < inputs.shore.length - 1) inputs.shore.splice(sel.i, 1);
+    else return say('The two end points and at least one in between have to stay.');
+    sel = null;
+    mouse.drag = null;
+    dirty = true;
+    renderInspector();
+  }
+  function addFeature(type) {
+    const x = clamp(me.x + 40, GRID.X0 + 30, GRID.X0 + GRID.LX - 30);
+    const f = Object.assign({}, S.FEATURE_DEFAULTS[type], { x: Math.round(x), y: Math.round(Math.min(GRID.LY - 40, S.shoreY(inputs.shore, x) + 85)) });
+    inputs.features.push(f);
+    sel = { type: 'feat', i: inputs.features.length - 1 };
+    dirty = true;
+    renderInspector();
+  }
+  document.querySelectorAll('[data-add]').forEach((b) =>
+    b.addEventListener('click', () => {
+      addFeature(b.getAttribute('data-add'));
+      b.blur();
+    })
+  );
+
+  // The little panel for whatever is selected.
+  function renderInspector() {
+    const box = $('inspector');
+    box.textContent = '';
+    const el = (tag, text, cls) => {
+      const e = document.createElement(tag);
+      if (text) e.textContent = text;
+      if (cls) e.className = cls;
+      box.appendChild(e);
+      return e;
+    };
+    const obj = selObj();
+    if (!obj) {
+      sel = null;
+      return el('p', 'Nothing selected. Click a dot on the map.', 'hint');
+    }
+    const slider = (label, key, min, max, step, fmt) => {
+      const lab = el('label', label + ' ');
+      const span = document.createElement('span');
+      const inp = document.createElement('input');
+      inp.type = 'range';
+      inp.min = min;
+      inp.max = max;
+      inp.step = step;
+      inp.value = obj[key];
+      span.textContent = fmt(obj[key]);
+      lab.append(span, inp);
+      inp.addEventListener('input', () => {
+        obj[key] = parseFloat(inp.value);
+        span.textContent = fmt(obj[key]);
+        dirty = true;
+      });
+      inp.addEventListener('change', () => inp.blur());
+    };
+    const full = (v) => Math.round(2 * v) + ' m', m1 = (v) => v.toFixed(1) + ' m';
+    if (sel.type === 'shore') {
+      el('h3', 'Shoreline point');
+      slider('Steepness here', 'slope', 1, 12, 0.25, (v) => v.toFixed(2) + ' %' + (v < 2.5 ? ', gentle' : v > 6 ? ', drops off fast' : ''));
+    } else {
+      el('h3', FEAT_NAME[obj.type]);
+      const mx = FEAT_MAX[obj.type];
+      slider('Length', 'r', 4, mx[0], 1, full);
+      slider('Width', 'w', 4, mx[1], 1, full);
+      slider('Angle', 'ang', -90, 90, 5, (v) => Math.round(v) + '°');
+      if (obj.type === 'reef') slider('Depth of water over it', 'depth', 0.2, 5, 0.1, m1);
+      else if (obj.type === 'bar') slider('Depth of water over the crest', 'depth', 0.2, 5, 0.1, m1);
+      else slider('Height above the sea', 'hgt', 0.5, 12, 0.5, m1);
+    }
+    const del = el('button', sel.type === 'shore' ? 'Delete this point' : 'Delete this ' + FEAT_NAME[obj.type].toLowerCase(), 'danger');
+    del.addEventListener('click', removeSel);
+    el('p', 'Or press Delete, right-click it, or click the red x beside it on the map.', 'hint');
+  }
+
+  canvas.addEventListener('mousemove', (e) => {
+    const r = canvas.getBoundingClientRect();
+    mouse.x = e.clientX - r.left;
+    mouse.y = e.clientY - r.top;
+    mouse.inside = true;
+    if (mode !== 'lineup') return;
+    const d = mouse.drag;
+    const wp = d ? mapView.unproject(mouse.x, mouse.y) : null;
+    if (d && wp) {
+      const wx = wp[0], wy = wp[1];
+      if (d.type !== 'me') dirty = true;
+      if (d.type === 'me') {
+        // pick yourself up and put yourself down anywhere there is water
+        const inside = wx > GRID.X0 + 4 && wx < GRID.X0 + GRID.LX - 4 && wy > 4 && wy < GRID.LY - 4;
+        if (inside && S.sample(sim.h, wx, wy) > 0.5) {
+          me.x = wx;
+          me.y = wy;
+          me.push = 0;
+          me.lastN = null;
+        }
+      } else if (d.type === 'shore') {
+        const sh = inputs.shore, p = sh[d.i];
+        // points keep their left-to-right order. The two ends stay on the map edges.
+        if (d.i > 0 && d.i < sh.length - 1) p.x = Math.round(clamp(wx, sh[d.i - 1].x + 8, sh[d.i + 1].x - 8));
+        p.y = Math.round(clamp(wy, 22, 255));
+      } else {
+        const f = inputs.features[d.i], mx = FEAT_MAX[f.type];
+        if (d.type === 'feat') {
+          f.x = Math.round(clamp(wx, GRID.X0 + 10, GRID.X0 + GRID.LX - 10));
+          f.y = Math.round(clamp(wy, 25, GRID.LY - 20));
+        } else if (d.type === 'len') {
+          // the long handle sets length and angle together
+          f.r = Math.round(clamp(Math.hypot(wx - f.x, wy - f.y), 4, mx[0]));
+          let a = (Math.atan2(wy - f.y, wx - f.x) * 180) / Math.PI;
+          if (a > 90) a -= 180;
+          if (a < -90) a += 180;
+          f.ang = Math.round(a);
+        } else {
+          const a = ((f.ang || 0) * Math.PI) / 180;
+          f.w = Math.round(clamp(Math.abs(-(wx - f.x) * Math.sin(a) + (wy - f.y) * Math.cos(a)), 4, mx[1]));
+        }
+      }
+    }
+    const ds = deleteSpot();
+    const overX = ds && Math.hypot(mouse.x - ds[0], mouse.y - ds[1]) < 10;
+    canvas.style.cursor = d ? 'grabbing' : overX ? 'pointer' : grabAt(mouse.x, mouse.y) ? 'grab' : 'default';
+  });
+  canvas.addEventListener('mousedown', (e) => {
+    if (mode !== 'lineup' || e.button !== 0) return;
+    const ds = deleteSpot();
+    if (ds && Math.hypot(mouse.x - ds[0], mouse.y - ds[1]) < 10) {
+      e.preventDefault();
+      return removeSel();
+    }
+    const hit = grabAt(mouse.x, mouse.y);
+    mouse.drag = hit;
+    if (!hit || hit.type === 'shore' || hit.type === 'feat') {
+      if (!same(hit, sel)) {
+        sel = hit;
+        renderInspector();
+      }
+    }
+    if (hit) e.preventDefault();
+  });
+  window.addEventListener('mouseup', () => {
+    if (mouse.drag) renderInspector(); // show the numbers the drag ended on
+    mouse.drag = null;
+  });
+  canvas.addEventListener('mouseleave', () => {
+    mouse.inside = false;
+  });
+  // right-click a dot to delete it
+  canvas.addEventListener('contextmenu', (e) => {
+    if (mode !== 'lineup') return;
+    const hit = grabAt(mouse.x, mouse.y);
+    if (!hit || (hit.type !== 'shore' && hit.type !== 'feat')) return;
+    e.preventDefault();
+    sel = hit;
+    removeSel();
+  });
+  // double-click the shoreline to add a point there
+  canvas.addEventListener('dblclick', () => {
+    if (mode !== 'lineup' || grabAt(mouse.x, mouse.y)) return;
+    const wp = mapView.unproject(mouse.x, mouse.y);
+    if (!wp) return;
+    const wx = wp[0], sh = inputs.shore;
+    if (Math.abs(mouse.y - PJ(wx, S.shoreY(sh, wx))[1]) > 16) return;
+    let i = 0;
+    while (i < sh.length - 1 && sh[i + 1].x < wx) i++;
+    if (wx - sh[i].x < 8 || sh[i + 1].x - wx < 8) return;
+    sh.splice(i + 1, 0, { x: Math.round(wx), y: Math.round(S.shoreY(sh, wx)), slope: Math.round(S.shoreSlope(sh, wx) * 4) / 4 });
+    sel = { type: 'shore', i: i + 1 };
+    dirty = true;
+    renderInspector();
+  });
+  // the wheel is a shortcut: steepness for a shoreline point, overall size for a feature
+  canvas.addEventListener('wheel', (e) => {
+    if (mode !== 'lineup') return;
+    const hit = grabAt(mouse.x, mouse.y);
+    if (!hit || (hit.type !== 'shore' && hit.type !== 'feat')) return;
+    e.preventDefault();
+    const up = e.deltaY < 0 ? 1 : -1;
+    if (hit.type === 'shore') inputs.shore[hit.i].slope = clamp(inputs.shore[hit.i].slope + up * 0.25, 1, 12);
+    else {
+      const f = inputs.features[hit.i], mx = FEAT_MAX[f.type], k = up > 0 ? 1.06 : 1 / 1.06;
+      f.r = clamp(f.r * k, 4, mx[0]);
+      f.w = clamp(f.w * k, 4, mx[1]);
+    }
+    sel = hit;
+    dirty = true;
+    renderInspector();
+  }, { passive: false });
+
+  function drawLineup() {
+    ctx.clearRect(0, 0, W, H);
+    const line = (pts) => {
+      ctx.beginPath();
+      pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+      ctx.stroke();
+    };
+
+    // handles: the shoreline points and the features
+    const show = mouse.inside || mouse.drag || sel;
+    if (show) {
+      const hot = mouse.drag || grabAt(mouse.x, mouse.y);
+      ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 5]);
+      const shoreLine = [];
+      for (let x = GRID.X0; x <= GRID.X0 + GRID.LX; x += 4) shoreLine.push(PJ(x, S.shoreY(inputs.shore, x)));
+      line(shoreLine);
+      inputs.features.forEach((f, i) => {
+        const on = sel && sel.type === 'feat' && sel.i === i;
+        const a = ((f.ang || 0) * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+        const ring = [];
+        for (let k = 0; k <= 48; k++) {
+          const t = (k / 48) * 6.2832, u = Math.cos(t) * f.r, v = Math.sin(t) * (f.w || f.r);
+          ring.push(PJ(f.x + u * ca - v * sa, f.y + u * sa + v * ca));
+        }
+        ctx.strokeStyle = on ? '#ffd76a' : FEAT_COLOR[f.type];
+        ctx.lineWidth = on ? 2 : 1.2;
+        line(ring);
+        if (on) {
+          const hs = shapeHandles(f), c = PJ(f.x, f.y);
+          ctx.lineWidth = 1;
+          line([c, PJ(hs.len[0], hs.len[1])]);
+          line([c, PJ(hs.wid[0], hs.wid[1])]);
+        }
+      });
+      ctx.setLineDash([]);
+      const dot = (p, color, state, square) => {
+        ctx.fillStyle = state ? '#ffd76a' : color;
+        ctx.strokeStyle = 'rgba(8,35,48,0.9)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        const rr = state ? 7 : 5.5;
+        if (square) ctx.rect(p[0] - 5, p[1] - 5, 10, 10);
+        else ctx.arc(p[0], p[1], rr, 0, 6.3);
+        ctx.fill();
+        ctx.stroke();
+      };
+      inputs.shore.forEach((p, i) => {
+        const id = { type: 'shore', i }, on = same(sel, id) || same(hot, id), q = PJ(p.x, p.y);
+        dot(q, '#ffffff', on);
+        if (on) hudText(p.slope.toFixed(2) + '% slope', q[0], q[1] + 22, 11, '#ffffff', 'center', true);
+      });
+      inputs.features.forEach((f, i) => {
+        const id = { type: 'feat', i }, on = same(sel, id) || same(hot, id), q = PJ(f.x, f.y);
+        dot(q, FEAT_COLOR[f.type], on);
+        if (on) hudText(FEAT_NAME[f.type], q[0], q[1] + 22, 11, '#ffffff', 'center', true);
+        if (same(sel, id)) {
+          const hs = shapeHandles(f);
+          dot(PJ(hs.len[0], hs.len[1]), '#ffffff', hot && hot.type === 'len', true);
+          dot(PJ(hs.wid[0], hs.wid[1]), '#ffffff', hot && hot.type === 'wid', true);
+        }
+      });
+      const ds = deleteSpot();
+      if (ds) {
+        ctx.fillStyle = '#e2583e';
+        ctx.strokeStyle = 'rgba(8,35,48,0.9)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(ds[0], ds[1], 8, 0, 6.3);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        line([[ds[0] - 3, ds[1] - 3], [ds[0] + 3, ds[1] + 3]]);
+        line([[ds[0] + 3, ds[1] - 3], [ds[0] - 3, ds[1] + 3]]);
+      }
+    }
+
+    // the best peak
+    if (spot) {
+      const p = PJ(spot.x, spot.y), px = p[0], py = p[1];
+      ctx.strokeStyle = 'rgba(255,220,110,0.95)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(px, py, 10, 6, 0, 0, 6.3);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(px + 13 * spot.peelSign, py);
+      ctx.lineTo(px + 31 * spot.peelSign, py);
+      ctx.lineTo(px + 25 * spot.peelSign, py - 5);
+      ctx.moveTo(px + 31 * spot.peelSign, py);
+      ctx.lineTo(px + 25 * spot.peelSign, py + 5);
+      ctx.stroke();
+      hudText('best peak', px, py + 24, 11, '#ffe9a8', 'center', true);
+    }
+
+    // you, and what is coming at you
+    // you are the little 3D figure. The ring just helps find them.
+    const u = PJ(me.x, me.y), ux = u[0], uy = u[1];
+    const hotMe = mouse.drag ? mouse.drag.type === 'me' : (grabAt(mouse.x, mouse.y) || {}).type === 'me';
+    ctx.strokeStyle = hotMe ? '#ffd76a' : 'rgba(255,255,255,0.65)';
+    ctx.lineWidth = hotMe ? 2 : 1.2;
+    ctx.beginPath();
+    ctx.ellipse(ux, uy, 26, 15, 0, 0, 6.3);
+    ctx.stroke();
+
+    const f = forecast(me.x, me.y, 5);
+    const bx = ux + 26 > W - 190 ? ux - 202 : ux + 26, by = clamp(uy + 22, 70, H - 70);
+    panel(bx, by, 176, 58);
+    const next = f.waves[0];
+    const state = next.steep > 1.06 ? ['already whitewater', '#ff9d8a'] : next.steep < 0.72 ? ['too soft here', '#b9d5d9'] : ['takeoff zone', '#8ff0b2'];
+    hudText('Next: ' + next.ft.toFixed(1) + ' ft in ' + next.eta.toFixed(0) + ' s', bx + 8, by + 17, 12, '#ffffff', 'left', true);
+    hudText(state[0], bx + 8, by + 33, 12, state[1], 'left');
+    for (let k = 0; k < f.waves.length; k++) {
+      const wv = f.waves[k];
+      const bh = clamp(wv.ft * 2.2, 2, 20);
+      ctx.fillStyle = wv.steep > 1.06 ? '#ffffff' : wv.steep < 0.72 ? '#5d8f9c' : '#8ff0b2';
+      ctx.fillRect(bx + 8 + k * 12, by + 54 - bh, 8, bh);
+    }
+    hudText('the set', bx + 76, by + 51, 10, '#8fb3ba', 'left');
+
+    drawCompass();
+    if (msgT > 0) {
+      ctx.globalAlpha = clamp(msgT, 0, 1);
+      banner(msg, H * 0.42);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function arrow(cx, cy, dx, dy, len, color) {
+    const n = Math.hypot(dx, dy) || 1;
+    dx /= n;
+    dy /= n;
+    const x1 = cx - dx * len, y1 = cy - dy * len, x2 = cx + dx * len, y2 = cy + dy * len;
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x2 + dx * 6, y2 + dy * 6);
+    ctx.lineTo(x2 - dy * 5, y2 + dx * 5);
+    ctx.lineTo(x2 + dy * 5, y2 - dx * 5);
+    ctx.fill();
+  }
+  function drawCompass() {
+    const two = inputs.swell2Ft >= 0.1;
+    const cx = W - 176, cy = 14, rows = two ? 3 : 2;
+    panel(cx - 12, cy, 176, 20 + rows * 30);
+    const row = (i, ang, flip, color, a, b) => {
+      const yy = cy + 26 + i * 30;
+      if (ang !== null) {
+        // the direction as it looks on screen from where the camera is now
+        const p0 = PJ(0, 160), p1 = PJ(Math.sin(ang) * 20, 160 - flip * Math.cos(ang) * 20);
+        arrow(cx + 12, yy, p1[0] - p0[0], p1[1] - p0[1], 10, color);
+      }
+      hudText(a, cx + 34, yy - 1, 12, '#ffffff', 'left');
+      if (b) hudText(b, cx + 34, yy + 13, 11, '#b9d5d9', 'left');
+    };
+    row(0, (inputs.dirDeg * Math.PI) / 180, 1, '#7fe0d8', 'Swell ' + inputs.swellFt.toFixed(1) + ' ft @ ' + inputs.period + ' s');
+    let i = 1;
+    if (two) row(i++, (inputs.dir2Deg * Math.PI) / 180, 1, '#9fb8ff', 'Swell ' + inputs.swell2Ft.toFixed(1) + ' ft @ ' + inputs.period2 + ' s');
+    const calm = sim.windName === 'calm';
+    row(i, calm ? null : (inputs.windDeg * Math.PI) / 180, -1, '#ffd76a', 'Wind ' + (calm ? 'calm' : inputs.windKt + ' kt'), calm ? '' : sim.windName);
+  }
+
+  // ---- Ride ----------------------------------------------------------------------------
+  function stepRideMode(dt) {
+    const r = ride;
+    let inp = { up: kUp(), down: kDown(), stall: kLeft() };
+    if (AUTO) {
+      const Yf = S.faceLen(r, r.s);
+      const want = (0.55 + 0.3 * Math.sin(r.t * 1.6) - r.y / Yf) * Yf * 2.5;
+      const vy = r.c + r.q * Math.sin(r.th);
+      inp = { up: vy < want - 0.2, down: vy > want + 0.2, stall: false };
+    }
+    const ev = S.stepRide(r, dt, inp, Math.random);
+    for (const e of ev) {
+      if (e.type === 'turn') fx.floats.push({ text: e.label + ' +' + e.pts, s: r.s, y: r.y, t: 0 });
+      else if (e.type === 'barrel') fx.floats.push({ text: 'Barrel!', s: r.s, y: r.y, t: 0 });
+      else if (e.type === 'end') endRide(e.reason);
+    }
+    fx.trail.push({ s: r.s, y: r.y, t: 0 });
+    if (fx.trail.length > 90) fx.trail.shift();
+  }
+
+  function endRide(reason) {
+    const r = ride;
+    const wiped = reason === 'foam' || reason === 'lip';
+    session.score += r.score;
+    session.waves++;
+    if (wiped) session.wipeouts++;
+    const newBest = r.score > best;
+    if (newBest) {
+      best = r.score;
+      try {
+        window.localStorage.setItem('swell.best', String(best));
+      } catch (e) { /* fine */ }
+    }
+    const titles = {
+      foam: 'Eaten by the whitewater',
+      lip: 'The lip landed on you',
+      kickout: 'Out the back',
+      made: 'Made it to the end',
+      outran: 'You outran the wave',
+    };
+    const notes = {
+      foam: 'The curl was faster than you. Ride higher, or find a spot that peels slower.',
+      lip: 'Barrels have a roof. You found it.',
+      kickout: 'You went over the top. The wave went on without you.',
+      made: 'The whole wave, start to finish. Nice.',
+      outran: 'It is still back there somewhere.',
+    };
+    summary = { title: titles[reason], note: notes[reason], score: r.score, dist: r.dist, barrelT: r.barrelT, turns: r.turns, top: r.maxSpeed, newBest };
+    if (wiped) {
+      mode = 'wipeout';
+      wipeT = 0;
+    } else mode = 'summary';
+  }
+
+  function stepFx(dt) {
+    const r = ride;
+    for (const p of fx.trail) {
+      p.y += r.c * dt;
+      p.t += dt;
+    }
+    for (const f of fx.floats) f.t += dt;
+    fx.floats = fx.floats.filter((f) => f.t < 1.6);
+    fx.barrelGlow += ((r.inBarrel ? 1 : 0) - fx.barrelGlow) * Math.min(1, dt * 6);
+  }
+
+  function drawRideHud() {
+    const r = ride;
+    const flip = rideCond.peelSign < 0;
+    ctx.clearRect(0, 0, W, H);
+    for (const f of fx.floats) {
+      const p = view3d.project(r, f.s, f.y, W, H);
+      if (flip) p.x = W - p.x;
+      ctx.globalAlpha = clamp(1.6 - f.t, 0, 1);
+      hudText(f.text, clamp(p.x, 80, W - 80), clamp(p.y - 70 - f.t * 40, 60, H - 40), 20, '#fff3b0', 'center', true);
+    }
+    ctx.globalAlpha = 1;
+    if (fx.barrelGlow > 0.02) {
+      ctx.globalAlpha = fx.barrelGlow;
+      hudText('IN THE BARREL', W / 2, H * 0.12, 22, '#bff6ee', 'center', true);
+      ctx.globalAlpha = 1;
+    }
+    hudText(Math.round(r.score) + ' pts', 16, 74, 22, '#ffffff', 'left', true);
+    hudText((r.q * 2.237).toFixed(0) + ' mph', 16, 96, 13, '#eaf7f8', 'left');
+    hudText((r.Hb / S.FT).toFixed(1) + ' ft face, going ' + (flip ? 'left' : 'right'), 16, 114, 13, '#eaf7f8', 'left');
+    // progress: white is the curl, yellow is you
+    const bw = Math.min(360, W * 0.4), bx = W / 2 - bw / 2;
+    const at = (v) => (flip ? bx + bw * (1 - v) : bx + bw * v);
+    ctx.fillStyle = 'rgba(8,35,48,0.5)';
+    ctx.fillRect(bx, 18, bw, 8);
+    ctx.fillStyle = '#ffffff';
+    const cv = clamp(r.sC / r.len, 0, 1);
+    ctx.fillRect(Math.min(at(0), at(cv)), 18, bw * cv, 8);
+    ctx.fillStyle = '#ffd76a';
+    ctx.fillRect(at(clamp(r.s / r.len, 0, 1)) - 2, 14, 4, 16);
+  }
+
+  // ---- Shared drawing ---------------------------------------------------------------------
+  function hudText(text, x, y, size, color, align, bold) {
+    ctx.font = (bold ? '700 ' : '500 ') + size + 'px -apple-system, "Segoe UI", sans-serif';
+    ctx.textAlign = align || 'left';
+    ctx.fillStyle = 'rgba(0,25,35,0.6)';
+    ctx.fillText(text, x + 1, y + 1);
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y);
+  }
+  function panel(x, y, w, h, alpha) {
+    ctx.fillStyle = 'rgba(24,35,44,' + (alpha || 0.8) + ')';
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 8);
+    ctx.fill();
+  }
+  function banner(text, y) {
+    ctx.font = '600 17px -apple-system, "Segoe UI", sans-serif';
+    const w = ctx.measureText(text).width + 40;
+    panel(W / 2 - w / 2, y - 24, w, 38, 0.88);
+    hudText(text, W / 2, y, 17, '#ffffff', 'center', true);
+  }
+  // The wave summary, painted on an oval plank like a surf shop sign.
+  const HAND = '"Marker Felt", "Chalkboard SE", "Comic Sans MS", cursive';
+  function signText(text, x, y, font, fill, stroke, sw) {
+    ctx.font = font;
+    ctx.textAlign = 'center';
+    if (stroke) {
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = sw;
+      ctx.strokeStyle = stroke;
+      ctx.strokeText(text, x, y);
+    }
+    ctx.fillStyle = fill;
+    ctx.fillText(text, x, y);
+  }
+  function drawSummary() {
+    const s = summary;
+    const rx = Math.min(290, W / 2 - 16), ry = 158, cx = W / 2, cy = H / 2, py = cy - ry;
+    const oval = (grow) => {
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx + grow, ry + grow, 0, 0, 6.3);
+    };
+    ctx.fillStyle = 'rgba(10,16,20,0.5)';
+    ctx.fillRect(0, 0, W, H);
+    oval(9);
+    ctx.fillStyle = '#2a1a12';
+    ctx.fill();
+    oval(7);
+    ctx.fillStyle = '#c9382c';
+    ctx.fill();
+    ctx.save();
+    oval(0);
+    ctx.clip();
+    const wood = ctx.createLinearGradient(0, py, 0, py + 2 * ry);
+    wood.addColorStop(0, '#dccba9');
+    wood.addColorStop(1, '#bda67c');
+    ctx.fillStyle = wood;
+    ctx.fillRect(cx - rx, py, 2 * rx, 2 * ry);
+    // sun rays coming up from behind the score
+    for (let i = 0; i < 13; i++) {
+      const a0 = Math.PI + (i / 13) * Math.PI, a1 = a0 + Math.PI / 13;
+      ctx.fillStyle = i % 2 ? 'rgba(255,201,77,0.42)' : 'rgba(242,138,46,0.42)';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy + 6);
+      ctx.arc(cx, cy + 6, rx * 1.1, a0, a1);
+      ctx.fill();
+    }
+    ctx.fillStyle = wood;
+    ctx.fillRect(cx - rx, cy + 6, 2 * rx, ry);
+    // plank seams
+    ctx.strokeStyle = 'rgba(110,88,55,0.3)';
+    ctx.lineWidth = 1;
+    for (let y = py + 38; y < py + 2 * ry; y += 38) {
+      ctx.beginPath();
+      ctx.moveTo(cx - rx, y + 0.5);
+      ctx.lineTo(cx + rx, y + 0.5);
+      ctx.stroke();
+    }
+    ctx.restore();
+    const paint = ctx.createLinearGradient(0, py + 50, 0, py + 150);
+    paint.addColorStop(0, '#ffb52e');
+    paint.addColorStop(1, '#d8342a');
+    const plain = '-apple-system, "Segoe UI", sans-serif', ink = '#33241a';
+    signText(s.title, cx, py + 84, '400 30px ' + HAND, paint, '#2a1a12', 6);
+    signText(s.note, cx, py + 110, '500 13px ' + plain, ink);
+    signText(s.score + ' points' + (s.newBest ? '  ★ new best' : ''), cx, py + 152, '400 30px ' + HAND, '#fff3d6', '#2a1a12', 6);
+    const line = Math.round(s.dist) + ' m ridden  ★  ' + s.turns + ' turns  ★  ' + s.barrelT.toFixed(1) + ' s barrelled  ★  top ' + (s.top * 2.237).toFixed(0) + ' mph';
+    signText(line, cx, py + 186, '600 13px ' + plain, ink);
+    signText('Session: ' + session.score + ' pts over ' + session.waves + ' waves, ' + session.wipeouts + ' wipeouts. Best wave ' + best + '.', cx, py + 210, '500 12px ' + plain, '#5a4530');
+    signText('Space to paddle back out', cx, py + 252, '400 19px ' + HAND, '#1e5f6b');
+  }
+
+  // ---- Main loop ---------------------------------------------------------------------------
+  const KEYS = {
+    lineup: [['W A S D', 'paddle'], ['Space', 'catch a wave'], ['Drag', 'move a dot, or yourself'], ['Double-click', 'add a shore point'], ['Right-click', 'delete']],
+    ride: [['W S', 'steer up and down'], ['A', 'stall']],
+    wipeout: [],
+    summary: [['Space', 'paddle back out']],
+  };
+  const MODE_NAME = { lineup: 'Lineup', ride: 'Riding', wipeout: 'Wipeout', summary: 'Wave over' };
+  let shownMode = '';
+  function showMode() {
+    shownMode = mode;
+    $('modeTag').textContent = MODE_NAME[mode];
+    $('camPanel').hidden = mode !== 'lineup';
+    const bar = $('keys');
+    bar.textContent = '';
+    for (const [k, what] of KEYS[mode]) {
+      const item = document.createElement('span');
+      const kb = document.createElement('kbd');
+      kb.textContent = k;
+      item.append(kb, ' ' + what);
+      bar.appendChild(item);
+    }
+    bar.hidden = !KEYS[mode].length;
+  }
+  let last = 0, shown = '';
+  function frame(ts) {
+    const dt = clamp((ts - last) / 1000 || 0.016, 0.001, 0.05);
+    last = ts;
+    clock += dt;
+    if (mode !== shownMode) showMode();
+    const want = mode === 'lineup' ? 'map' : 'ride';
+    if (want !== shown) {
+      shown = want;
+      $('viewmap').style.visibility = want === 'map' ? 'visible' : 'hidden';
+      $('view3d').style.visibility = want === 'ride' ? 'visible' : 'hidden';
+    }
+    if (mode === 'lineup') {
+      if (dirty) recompute();
+      stepLineup(dt);
+      mapView.setSurfer(me.x, me.y, mouse.drag && mouse.drag.type === 'me' ? 0.6 : waterLift(me.x, me.y), me.heading, me.paddling, clock, dt);
+      mapView.render(clock);
+      drawLineup();
+    } else {
+      if (mode === 'ride') {
+        // two half steps keep the steering crisp on slow frames
+        stepRideMode(dt / 2);
+        if (mode === 'ride') stepRideMode(dt / 2);
+      } else if (mode === 'wipeout') {
+        wipeT += dt;
+        ride.sC += ride.Vp * dt;
+        if (wipeT > 1.3) mode = 'summary';
+      }
+      const live = mode === 'summary' ? 0 : dt;
+      stepFx(live);
+      view3d.render(ride, {
+        mode, wipeT, dt: live, clock, trail: fx.trail, barrel: fx.barrelGlow,
+        blow: Math.max(0, sim.offshore) * clamp(inputs.windKt / 20, 0, 1),
+      });
+      drawRideHud();
+      if (mode === 'summary') drawSummary();
+    }
+    window.requestAnimationFrame(frame);
+  }
+
+  if (params.get('select')) sel = { type: params.get('select')[0] === 's' ? 'shore' : 'feat', i: parseInt(params.get('select').slice(1), 10) }; // debug: s3 or f0
+  // the camera panel
+  const cam = { tilt: 52, yaw: 0, zoom: 1 };
+  try {
+    const saved = JSON.parse(window.localStorage.getItem('swell.cam') || 'null');
+    if (saved) Object.assign(cam, { tilt: clamp(+saved.tilt || 52, 10, 90), yaw: clamp(+saved.yaw || 0, -60, 60), zoom: clamp(+saved.zoom || 1, 1, 8) });
+  } catch (e) { /* fine */ }
+  if (params.get('tilt')) cam.tilt = parseFloat(params.get('tilt')); // debug
+  if (params.get('yaw')) cam.yaw = parseFloat(params.get('yaw'));
+  if (params.get('zoom')) cam.zoom = parseFloat(params.get('zoom'));
+  function showCam(save) {
+    $('tilt').value = cam.tilt;
+    $('yaw').value = cam.yaw;
+    $('tiltVal').textContent = cam.tilt >= 89 ? 'straight down' : Math.round(cam.tilt) + '°';
+    const y = Math.round(cam.yaw);
+    $('yawVal').textContent = y === 0 ? 'straight out' : Math.abs(y) + '° ' + (y < 0 ? 'left' : 'right');
+    $('zoom').value = cam.zoom;
+    // zoomed out, the surfer is drawn bigger than life. Say how much.
+    const big = Math.max(1, 5.5 / cam.zoom);
+    $('zoomVal').textContent = cam.zoom.toFixed(1) + '×, ' + (big <= 1.001 ? 'true to scale' : 'surfer ' + big.toFixed(1) + '× life size');
+    mapView.setView(cam.tilt, cam.yaw, cam.zoom);
+    if (save)
+      try {
+        window.localStorage.setItem('swell.cam', JSON.stringify(cam));
+      } catch (e) { /* fine */ }
+  }
+  for (const id of ['tilt', 'yaw', 'zoom']) {
+    $(id).addEventListener('input', () => {
+      cam[id] = parseFloat($(id).value);
+      showCam(true);
+    });
+    $(id).addEventListener('change', () => $(id).blur());
+  }
+  $('camReset').addEventListener('click', () => {
+    cam.tilt = 52;
+    cam.yaw = 0;
+    cam.zoom = 1;
+    showCam(true);
+    $('camReset').blur();
+  });
+  showCam(false);
+  // the rays on the sign over the door
+  for (let i = 0; i < 15; i++) {
+    const a0 = Math.PI + (i / 15) * Math.PI, a1 = a0 + Math.PI / 15, R = 220, cx = 142, cy = 100;
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('d', 'M' + cx + ' ' + cy + ' L' + (cx + R * Math.cos(a0)) + ' ' + (cy + R * Math.sin(a0)) + ' L' + (cx + R * Math.cos(a1)) + ' ' + (cy + R * Math.sin(a1)) + ' Z');
+    p.setAttribute('fill', i % 2 ? '#ffd166' : '#f59a3a');
+    p.setAttribute('opacity', '0.75');
+    $('rays').appendChild(p);
+  }
+  syncControls();
+  renderInspector();
+  resize();
+  recompute();
+  placeMe();
+  clock = parseFloat(params.get('clock') || '0'); // debug: start the swell at a given moment
+  if (AUTO && spot) {
+    startRide(spot, parseFloat(params.get('d0') || '5'));
+    // debug: fast-forward the ride so a screenshot lands mid-wave
+    const n = Math.round(parseFloat(params.get('t') || '0') * 60);
+    for (let i = 0; i < n && mode === 'ride'; i++) {
+      stepRideMode(1 / 60);
+      for (const q of fx.trail) q.y += ride.c / 60;
+    }
+  }
+  window.__swell = { get mode() { return mode; }, get ride() { return ride; }, get sim() { return sim; }, me, inputs, session };
+  window.requestAnimationFrame(frame);
+})();

@@ -1,0 +1,47 @@
+# Swell
+
+A browser game. You shape a coast and send it a swell. A small wave model works out where and how it breaks. Then you paddle out and surf whatever it made.
+
+Three.js for both views, a 2D canvas on top for the HUD. Vite serves it.
+
+```
+npm install
+npm run dev      # play, with hot reload
+npm test         # headless: simulate every preset, autopilot the best peak
+npm run build    # static bundle in dist/
+```
+
+## The look
+
+Cold-water Northern California, in the spirit of a hand-painted surf shop sign: grey-green water, kelp, fog on the horizon, dark bluffs with cypress, a leaning shack and a white dog on the beach, slate paint and cobalt tile in the sidebar, orange-to-red lettering. It is a homage, drawn from scratch. No real shop's name or logo goes in the game.
+
+## Layout
+
+- `model.js` — all the math, no DOM. UMD on purpose: the browser gets `window.Swell`, node tests use `require`. Three parts:
+  - **Coast**: `buildDepth` turns the coast into a depth grid (`GRID`, 160 x 128 cells of 2.5 m). The coast is `inputs.shore`, a list of `{x, y, slope}` points sorted by x (the two ends are pinned to the map edges), plus `inputs.features`, a list of placed reefs, sandbars and rocks (all rotatable ellipses; `FEATURE_DEFAULTS` documents their fields), plus whole-beach rhythmic bars and tide.
+  - **Swell**: `solveSwell` runs one swell train over that grid. See below.
+  - **Riding**: `createRide` / `stepRide`, fed by `rideCondAt(sim, x, y, m)`, which reads wave size, peel angle, hollowness and ride length off the simulated fields at one spot.
+- `mapview.js` — the lineup map, a tilted 3D scene. Two meshes on one grid: ground (seabed, sand, hills, rocks) and a water surface pushed up by the simulated swell. Both read the fields from two float textures. Its `mult()` must match `setMult()` in `model.js`. Heights are exaggerated (`VEX`, `VEX_LAND`) and the hills are decoration. The bluff and hills come from `landEl()` in the shader, which the cypress instances also call so they stand on the ground. The shack and dog are placed on dry sand by `placeProps` each time the coast changes. The paddler is a small rigged figure in the same scene (`setSurfer`), drawn about five times life size. `project` / `unproject` turn world meters at sea level into pixels and back, and `game.js` uses them for every handle and every mouse click.
+- `ride3d.js` — the 3D ride view. Draws only. The wave mesh is built once per ride (`buildFace`) and slid along X. It always draws a right-hander. Lefts are the same picture flipped with CSS.
+- `index.html` / `style.css` — the sidebar, plus three small HTML panels floating over the map: the mode tag, the key hints (`KEYS` in `game.js`) and the camera panel.
+- `game.js` — sliders, keys, coast editing (drag, double-click to add a point, wheel, the inspector panel, square shape handles on the selected feature, four ways to delete), lineup logic, HUD.
+- `test/model.test.js` — read the output. Point, reef and cove presets should be makeable. "Victory at sea" should not.
+
+## The swell model in one paragraph
+
+For each swell, `solveSwell` solves an eikonal equation for the travel time `T` of the wave front to every cell, using the local wave speed from the dispersion relation. That gives refraction and wrapping around headlands for free. Wave fronts are contours of `T`. Energy flux is then marched shoreward row by row along the ray directions (shoaling plus refraction, with a little sideways leak standing in for diffraction), giving the unbroken height `Hs`. A wave breaks when height reaches 0.78 of depth, so `M = 0.78 h / Hs` is the smallest set multiplier that is whitewater at a cell, carried shoreward so broken waves stay broken. Sets are a per-wave multiplier `setMult(n)`, plus the second swell beating against the first. **Peel angle** is the angle between the crest and the contour of `M`. Straight beaches with parallel depth contours close out, as in life. Peeling waves need bars, reefs, or a coast that bends away.
+
+## Looking at it without playing
+
+`?auto` skips the lineup and lets an autopilot surf. `&preset=reef` picks conditions (`mendo`, `glassy`, `reef`, `bars`, `cove`, `big`, `victory`). `&t=5` fast-forwards five seconds. Without `auto`, `?preset=reef&clock=40` shows the map with the swell at second 40. `&inputs=<url-encoded JSON>` overrides any inputs, including `shore` and `features`. `&select=s2` or `&select=f0` selects a shoreline point or feature. `&zoom=6` zooms in on the surfer, and from 5.5 up everything is drawn true to scale (zoomed out, the surfer is 5.5 times life size and waves 3.2 times too tall, on purpose). `&tilt=40` sets the camera tilt (90 is straight down) and `&yaw=-30` turns it left. Headless Chrome can screenshot that:
+
+```
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --enable-unsafe-swiftshader \
+  --window-size=1400,820 --virtual-time-budget=25000 --screenshot=out.png "http://localhost:5173/?auto&preset=reef&t=5"
+```
+
+Headless barely advances animation time, so use `t=` to reach mid-ride. Tests cannot judge looks or feel. Screenshots can judge looks. Only a person can judge feel.
+
+## The physics in one paragraph
+
+The ride is simulated in a frame that moves with the wave. In that frame water flows up the face at the wave speed `c`. The board slides through the water along heading `th` at speed `q`, so over the face it moves `(q cos th, c + q sin th)`. To hold height you must point downhill, and gravity pays you for it. The curl advances at `c / tan(peel angle)`. If that is faster than you can go, the wave is a closeout.

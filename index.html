@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Swell</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside>
+  <div class="tiles"></div>
+  <svg class="sign" viewBox="0 0 284 132" role="img" aria-label="Swell">
+    <defs>
+      <clipPath id="oval"><ellipse cx="142" cy="66" rx="134" ry="58"/></clipPath>
+      <linearGradient id="paint" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#ffb52e"/><stop offset="0.55" stop-color="#f2702a"/><stop offset="1" stop-color="#d8342a"/>
+      </linearGradient>
+      <linearGradient id="plank" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#d9c8a6"/><stop offset="1" stop-color="#bfa980"/>
+      </linearGradient>
+    </defs>
+    <ellipse cx="142" cy="68" rx="139" ry="62" fill="#1b1410" opacity="0.5"/>
+    <ellipse cx="142" cy="66" rx="139" ry="62" fill="#c9382c" stroke="#2a1a12" stroke-width="2"/>
+    <g clip-path="url(#oval)">
+      <rect width="284" height="132" fill="url(#plank)"/>
+      <g id="rays"></g>
+      <path d="M0 96 q18 -12 36 0 t36 0 t36 0 t36 0 t36 0 t36 0 t36 0 t36 0 V132 H0 Z" fill="#2f7f86"/>
+      <path d="M0 104 q18 -10 36 0 t36 0 t36 0 t36 0 t36 0 t36 0 t36 0 t36 0 V132 H0 Z" fill="#1e5f6b"/>
+      <g stroke="#7a6542" stroke-width="0.6" opacity="0.35"><path d="M0 30 H284 M0 52 H284 M0 74 H284"/></g>
+    </g>
+    <text x="142" y="84" text-anchor="middle" class="signword">SWELL</text>
+    <text x="142" y="117" text-anchor="middle" class="signsub">MENDO COAST ★ COLD WATER</text>
+  </svg>
+  <p class="sub">Build a coast ★ send it a swell ★ go surf it</p>
+
+  <div class="presets">
+    <button data-preset="mendo">Mendo reef</button>
+    <button data-preset="glassy">Glassy point</button>
+    <button data-preset="reef">Offshore reef</button>
+    <button data-preset="bars">Sandbar peaks</button>
+    <button data-preset="cove">The cove</button>
+    <button data-preset="big">Big day</button>
+    <button data-preset="victory">Victory at sea</button>
+    <button data-preset="dice">Roll the weather</button>
+  </div>
+
+  <section class="report card">
+    <h2>Surf report <span id="rStars"></span></h2>
+    <dl>
+      <dt>Best peak</dt><dd id="rFace"></dd>
+      <dt>Breaking</dt><dd id="rBreaker"></dd>
+      <dt>Peel</dt><dd id="rPeel"></dd>
+      <dt>Wind</dt><dd id="rWind"></dd>
+      <dt>Sets</dt><dd id="rSets"></dd>
+    </dl>
+    <p id="rVerdict"></p>
+  </section>
+
+  <details open><summary>Coast</summary>
+    <p class="hint">Click a dot on the map to select it. Add things here.</p>
+    <div class="presets three">
+      <button data-add="bar">+ Sandbar</button>
+      <button data-add="reef">+ Reef</button>
+      <button data-add="rocks">+ Rocks</button>
+    </div>
+    <div id="inspector"></div>
+  </details>
+  <details open><summary>Swell</summary>
+  <label>Height <span id="swellVal"></span>
+    <input type="range" id="swell" min="0.5" max="15" step="0.5">
+  </label>
+  <label>Period <span id="periodVal"></span>
+    <input type="range" id="period" min="5" max="20" step="0.25">
+  </label>
+  <label>Direction <span id="dirVal"></span>
+    <input type="range" id="dir" min="-40" max="40" step="1">
+  </label>
+  <label>Sets <span id="groupVal"></span>
+    <input type="range" id="group" min="0" max="1" step="0.05">
+  </label>
+  </details>
+  <details><summary>Second swell</summary>
+  <label>Height <span id="swell2Val"></span>
+    <input type="range" id="swell2" min="0" max="8" step="0.5">
+  </label>
+  <label>Period <span id="period2Val"></span>
+    <input type="range" id="period2" min="5" max="16" step="0.25">
+  </label>
+  <label>Direction <span id="dir2Val"></span>
+    <input type="range" id="dir2" min="-40" max="40" step="1">
+  </label>
+  </details>
+  <details open><summary>Wind and tide</summary>
+  <label>Wind speed <span id="windVal"></span>
+    <input type="range" id="wind" min="0" max="35" step="1">
+  </label>
+  <label>Wind direction <span id="windDirVal"></span>
+    <input type="range" id="windDir" min="0" max="180" step="5">
+  </label>
+  <label>Tide <span id="tideVal"></span>
+    <input type="range" id="tide" min="-1" max="1" step="0.1">
+  </label>
+  </details>
+  <details><summary>Whole beach</summary>
+  <label>Slope, every point <span id="slopeVal"></span>
+    <input type="range" id="slope" min="1.5" max="8" step="0.1">
+  </label>
+  <label>Rhythmic bars, height <span id="barHVal"></span>
+    <input type="range" id="barH" min="0" max="2.5" step="0.1">
+  </label>
+  <label>Rhythmic bars, distance <span id="barDVal"></span>
+    <input type="range" id="barD" min="30" max="140" step="5">
+  </label>
+  <label>Gap between bars <span id="barGapVal"></span>
+    <input type="range" id="barGap" min="60" max="260" step="10">
+  </label>
+  </details>
+
+  <details><summary>How to surf</summary>
+    <p class="hint"><b>Lineup:</b> <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> paddle. The dashed line is where an average wave starts to break. Sit just outside it. The box next to you says how big the next wave is and whether you are in the right place. Press <kbd>Space</kbd> as it reaches you.</p>
+    <p class="hint"><b>Riding:</b> <kbd>W</kbd> <kbd>S</kbd> steer up and down the face. <kbd>A</kbd> stalls. High on the face is fast. Stay ahead of the white stuff. Turn hard off the top for points. On hollow days, stall into the barrel.</p>
+  </details>
+  <div class="tiles foot"></div>
+</aside>
+<main>
+  <canvas id="viewmap"></canvas>
+  <canvas id="view3d"></canvas>
+  <canvas id="view"></canvas>
+  <div id="modeTag" class="float"></div>
+  <div id="keys" class="float"></div>
+  <section id="camPanel" class="float">
+    <h2>Camera <button id="camReset" title="Back to the default view">Reset</button></h2>
+    <label>Tilt <span id="tiltVal"></span>
+      <input type="range" id="tilt" min="10" max="90" step="1">
+    </label>
+    <label>Turn <span id="yawVal"></span>
+      <input type="range" id="yaw" min="-60" max="60" step="1">
+    </label>
+    <label>Zoom <span id="zoomVal"></span>
+      <input type="range" id="zoom" min="1" max="8" step="0.1">
+    </label>
+  </section>
+</main>
+<script type="module" src="./game.js"></script>
+</body>
+</html>
