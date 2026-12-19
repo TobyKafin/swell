@@ -100,8 +100,10 @@
   SPOTS.bigriver = {
     // (The south cliff runs due south from the river mouth, which on this turned grid is up and
     // to the left at about 35 degrees. It goes in coves and points, rock straight out of deep
-    // water with no beach at its foot.)
-    shore: [[-200, 334], [-186, 312], [-178, 290], [-161, 277], [-153, 252], [-135, 240], [-127, 214], [-109, 203], [-101, 178], [-87, 167], [-81, 146], [-75, 120], [-62, 106], [-40, 106], [-10, 109], [30, 111], [62, 111], [90, 120], [112, 126], [124, 140], [146, 146], [158, 162], [180, 168], [200, 186]]
+    // water with no beach at its foot. It must leave the map by the left edge and not the top:
+    // past the edges the land is the edge row carried on, and a cliff that reaches the top edge
+    // is drawn running straight out to sea for ever.)
+    shore: [[-200, 298], [-188, 292], [-180, 272], [-163, 262], [-155, 240], [-137, 230], [-129, 206], [-111, 197], [-103, 174], [-88, 165], [-81, 146], [-75, 120], [-62, 106], [-40, 106], [-10, 109], [30, 111], [62, 111], [90, 120], [112, 126], [124, 140], [146, 146], [158, 162], [180, 168], [200, 186]]
       .map(([x, y]) => ({ x, y, slope: x < -74 ? 8 : x > 100 ? 5 : 2.8, cliff: x < -74 })), // no beach on the south side: the swell breaks on the rock
     slope: 2.8, barH: 0.4, barD: 60, barGap: 170,
     flat: { poly: [[72, 114], [42, 62], [8, 18], [-36, 8], [-90, 2], [-205, -6], [-205, 44], [-150, 50], [-120, 64], [-92, 84], [-76, 104], [-60, 114]] }, // the wedge of sand, and the strip of it that runs back up the river's north bank: you can walk from the surf a long way inland on sand
@@ -110,7 +112,7 @@
     view: { px: -10, py: -215, ph: 175, tilt: 31, yaw: -6, follow: false }, // where the camera stands for this coast: back and to the right, so the bridge, the river and the surf are all in it
     home: { x: -30, y: 222, r: 45 },
     features: [{ type: 'bar', x: 0, y: 195, r: 65, w: 45, ang: 15, depth: 1.7 }].concat( // the river's bar, fanned out off the mouth
-      [[-78, 186, 6, 5, 20, 3], [-96, 226, 7, 5, -10, 3.5], [-118, 252, 6, 4, 30, 3], [-140, 288, 9, 6, 30, 5], [-112, 300, 6, 4, 60, 3.5], [-166, 318, 7, 5, 10, 4], [-70, 152, 5, 4, 0, 2], [-88, 196, 4, 3, 40, 1.8], [-122, 236, 4, 3, 0, 2], [116, 148, 6, 4, 10, 2.5], [150, 172, 7, 5, 30, 3], [184, 196, 8, 6, -20, 4]]
+      [[-78, 186, 6, 5, 20, 3], [-96, 226, 7, 5, -10, 3.5], [-118, 252, 6, 4, 30, 3], [-146, 262, 8, 6, 30, 4.5], [-120, 276, 6, 4, 60, 3.5], [-176, 296, 7, 5, 10, 4], [-70, 152, 5, 4, 0, 2], [-88, 196, 4, 3, 40, 1.8], [-122, 236, 4, 3, 0, 2], [116, 148, 6, 4, 10, 2.5], [150, 172, 7, 5, 30, 3], [184, 196, 8, 6, -20, 4]]
         .map(([x, y, r, w, ang, hgt]) => ({ type: 'rocks', x, y, r, w, ang, hgt }))),
   };
   const CALM = { swell2Ft: 0, period2: 8, dir2Deg: -25, group: 0.7 };
