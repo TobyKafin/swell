@@ -13,7 +13,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 // right size next to the surfer. Everything else (land, rocks, trees, shack, dog)
 // is life size at every zoom.
 export const BIG = 2.5;
-const REACH = 4; // by this zoom they are back to life size. In between: a little bigger than life.
+const REACH = 4;
+// Waves are drawn this much taller than life at every zoom. At true height a six foot
+// swell seen from a bluff is a ripple, and nobody paints a ripple on a surf shop sign.
+const TALL = 1.6; // by this zoom they are back to life size. In between: a little bigger than life.
 
 // Shared by both vertex and fragment shaders: read the fields at a world point and
 // work out which wave is passing and how tall the water stands.
@@ -167,8 +170,11 @@ void main() {
   float size = clamp(q.m * q.Hs / 0.9, 0.0, 1.0) * smoothstep(0.1, 0.6, d) * (1.0 - q.broken);
   float front = cut(-1.15, q.loc) * (1.0 - cut(-0.12, q.loc)); // loc < 0 is the shoreward face
   float back = cut(0.12, q.loc) * (1.0 - cut(1.3, q.loc));
-  col = mix(col, col * 1.22 + 0.04, front * size * 0.8);
-  col = mix(col, col * 0.80, back * size * 0.9);
+  col = mix(col, col * 1.3 + 0.05, front * size * 0.9);
+  col = mix(col, col * 0.68, back * size);
+  // the trough in front of a wave lies in its shadow, and a dark line runs along its back
+  col = mix(col, col * 0.80, cut(-1.9, q.loc) * (1.0 - cut(-1.15, q.loc)) * size * 0.8);
+  col = mix(col, vec3(0.04, 0.10, 0.16), cut(0.13, q.loc) * (1.0 - cut(0.21, q.loc)) * size * 0.55);
   // A wave standing up to break is drawn like a cartoon: flat blue bands down the face
   // with black lines between them, a white lip outlined in black, and a black line at its foot.
   // Toward the curl the lines sweep up and over into the lip, and right at the curl sits
@@ -805,7 +811,7 @@ export function createMapView(canvas) {
   function setZoom(z) {
     if (z === zoom) return;
     zoom = z;
-    U.uVex.value = ex(BIG);
+    U.uVex.value = ex(BIG) * TALL;
     surfer.scale.setScalar(ex(BIG));
   }
   // freeAt = { x, y, h } switches to the fly camera. Otherwise it circles the surfer.

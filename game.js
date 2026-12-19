@@ -1046,7 +1046,7 @@ import { createMapView } from './mapview.js';
     $('zoom').disabled = free; // flying, you zoom by getting closer
     // zoomed out, the surfer is drawn bigger than life. Say how much.
     const big = mapView.viewInfo().big;
-    $('zoomVal').textContent = (free ? Math.round(cam.ph) + ' m up, ' : zoom.toFixed(1) + '×, ') + (big <= 1.001 ? 'true to scale' : 'surfer ' + big.toFixed(1) + '×');
+    $('zoomVal').textContent = (free ? Math.round(cam.ph) + ' m up, ' : zoom.toFixed(1) + '×, ') + (big <= 1.001 ? 'surfer life size' : 'surfer ' + big.toFixed(1) + '×');
     $('follow').checked = cam.follow;
     $('flip').checked = cam.flip;
     if (save)
