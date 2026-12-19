@@ -424,14 +424,22 @@ import { createMapView } from './mapview.js';
     const n = Math.floor((sim.sw1.w * (clock - S.sample(sim.sw1.T, me.x, me.y))) / 6.2832);
     if (me.lastN !== null && n > me.lastN) {
       const steep = S.waveAt(sim, me.x, me.y, n) / Math.max(S.sample(sim.M, me.x, me.y), 0.02);
-      if (steep > 1.08) {
+      if (steep > 1.08 && me.dive > 0.1 && me.dive < DIVE_SECS - 0.1) {
+        // under it. It still drags you back a little, more the bigger it is.
+        me.push = 0.25;
+        me.px = S.sample(sim.sw1.dx, me.x, me.y) * 4;
+        me.py = S.sample(sim.sw1.dy, me.x, me.y) * 4;
+        session.dives = (session.dives || 0) + 1;
+        say('Under it. Clean.');
+      } else if (steep > 1.08) {
         me.push = 0.7;
         me.px = S.sample(sim.sw1.dx, me.x, me.y) * 14;
         me.py = S.sample(sim.sw1.dy, me.x, me.y) * 14;
-        say('Whitewater. You are sitting too far in for that one.');
+        say(surfView && me.dive > -DIVE_REST ? 'Mistimed. Go under just before it reaches you.' : surfView ? 'Whitewater. Point out to sea and press Space to duck dive under it.' : 'Whitewater. You are sitting too far in for that one.');
       }
     }
     me.lastN = n;
+    me.dive = Math.max(-9, (me.dive === undefined ? -9 : me.dive) - dt);
     if (msgT > 0) msgT -= dt;
   }
 
@@ -448,10 +456,20 @@ import { createMapView } from './mapview.js';
     late: 'Too late. It slid out from under you.',
     slow: 'Not enough speed toward the beach. Point at it and start paddling sooner.',
   };
+  const DIVE_SECS = 1.1, DIVE_REST = 0.9; // how long a duck dive keeps you under, and the breath before the next
   function tryCatch() {
     if (!surfView) {
       setSurfView(true);
       return say('Hold W to paddle for the beach. Space to pop up as the wave lifts you. Q looks back.');
+    }
+    // Pointing out to sea, Space is a duck dive: you push the nose under and the wave goes over
+    // you. It lasts a second and you need a breath after it, so it has to be timed: go under
+    // just before the whitewater reaches you.
+    const wdx = S.sample(sim.sw1.dx, me.x, me.y), wdy = S.sample(sim.sw1.dy, me.x, me.y);
+    if (Math.cos(me.heading) * wdx + Math.sin(me.heading) * wdy < -0.2) {
+      if (me.dive > -DIVE_REST) return; // still under, or still getting your breath
+      me.dive = DIVE_SECS;
+      return;
     }
     const p = S.popUp(sim, me.x, me.y, clock, me.vb);
     if (p.why === 'pitched') {
@@ -1260,7 +1278,7 @@ import { createMapView } from './mapview.js';
     lineup: [['W A S D', 'paddle'], ['F', 'get in the water'], ['C', 'move the camera'], ['E', 'shape the beach'], ['Drag', 'move yourself']],
     edit: [['Drag', 'move a dot'], ['Double-click', 'add a shore point'], ['Right-click', 'delete'], ['C', 'move the camera'], ['E', 'done']],
     ride: [['W', 'up the face'], ['S', 'down the face'], ['A or D', 'slow down, let the curl catch up'], ['G', 'goofy / regular']],
-    surf: [['W', 'paddle'], ['A D', 'turn'], ['S', 'back up'], ['Space', 'pop up'], ['Q', 'look back'], ['G', 'goofy / regular'], ['F', 'back to the map']],
+    surf: [['W', 'paddle'], ['A D', 'turn'], ['S', 'back up'], ['Space', 'pop up. Facing out to sea: duck dive'], ['Q', 'look back'], ['G', 'goofy / regular'], ['F', 'back to the map']],
     wipeout: [],
     summary: [['Space', 'paddle back out']],
     camera: [['W A S D', 'move'], ['Two fingers', 'look around'], ['Space', 'up'], ['Shift', 'down'], ['Pinch', 'closer, further'], ['Q E', 'turn'], ['C', 'done']],
@@ -1327,7 +1345,7 @@ import { createMapView } from './mapview.js';
       const fl = rideSign || (spot && spot.peelSign) || 1;
       tubeNow = surfView && spot ? clamp((spot.hollow || 0) * 2, 0, 1) : 0;
       mapView.faceLines(surfView ? [-S.sample(sim.sw1.dy, me.x, me.y) * fl, S.sample(sim.sw1.dx, me.x, me.y) * fl] : null, tubeNow);
-      mapView.setSurfer(me.x, me.y, mouse.drag && mouse.drag.type === 'me' ? 0.6 : waterLift(me.x, me.y), me.heading, me.paddling, clock, dt, surfView);
+      mapView.setSurfer(me.x, me.y, mouse.drag && mouse.drag.type === 'me' ? 0.6 : waterLift(me.x, me.y) - (me.dive > 0 ? 1.5 * Math.sin((Math.PI * me.dive) / DIVE_SECS) : 0), me.heading, me.paddling, clock, dt, surfView);
       if (surfView) surfCam(dt);
       else stepCamAnim(dt);
       mapView.render(clock);
