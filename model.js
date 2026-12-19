@@ -334,8 +334,8 @@
           if (q.out <= 0 || hh > 0) {
             const a = q.dr / q.hw, fade = Math.exp(-q.out / 60); // past the mouth the channel shoals away
             if (a < 1) hh = Math.max(hh, q.depth * (1 - a * a) * fade + (q.out > 0 ? 0 : 0.06));
-            if (a < 1.3 && d < 0) (calm = calm || new Float32Array(NX * NY))[k0] = sstep(4, 30, -d);
             else if (hh < 0 && q.out <= 0) hh = Math.max(hh, -0.25 - 0.13 * (q.dr - q.hw)); // a sloping bank
+            if (a < 1.3 && d < 0) (calm = calm || new Float32Array(NX * NY))[k0] = sstep(4, 30, -d);
           }
         }
         for (const f of feats) {
