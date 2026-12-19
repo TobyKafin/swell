@@ -62,7 +62,7 @@ Wv wave(vec2 w) {
   q.brk = q.m / max(q.M, 0.02);
   q.broken = smoothstep(0.96, 1.04, q.brk) * step(0.02, q.h);
   // A wave about to throw has a wall for a front: the face goes nearly vertical under the lip.
-  float wall = smoothstep(0.75, 1.0, q.brk) * (1.0 - smoothstep(1.05, 1.3, q.brk));
+  float wall = smoothstep(0.45, 1.0, q.brk) * (1.0 - smoothstep(1.05, 1.3, q.brk));
   q.crest = pow(0.5 + 0.5 * cos(q.loc), mix(1.3, 7.0, clamp(q.brk, 0.0, 1.0)) * (q.loc < 0.0 ? 1.0 + 8.0 * wall : 1.0));
   q.eta = q.m * q.Hs * q.crest * (1.0 - 0.45 * q.broken) + uHas2 * B.g * 0.35 * cos(ph2) * smoothstep(0.5, 3.0, q.h);
   q.eta *= smoothstep(0.0, 0.35, q.h);
@@ -124,8 +124,8 @@ void main() {
   vec2 dir = length(g) > 1e-5 && length(g) < 1.2 * uCell.z ? normalize(g) : vec2(0.0, -1.0);
   // A wave about to break stands up and throws its lip ahead of itself. A sheet of
   // heights cannot overhang, so the top of the crest is slid shoreward instead.
-  float pitch = smoothstep(0.62, 0.98, q.brk) * (1.0 - smoothstep(1.02, 1.3, q.brk)) * smoothstep(0.4, 1.0, q.h);
-  float y = q.eta * (1.0 + 0.9 * pitch); // and taller than life, as cartoons are
+  float pitch = smoothstep(0.3, 0.98, q.brk) * (1.0 - smoothstep(1.02, 1.3, q.brk)) * smoothstep(0.4, 1.0, q.h);
+  float y = q.eta * (1.0 + 0.3 * pitch); // it stands up a little as it goes, no more: a spike at the break looks wrong
   float lip = 0.0; // the thrown lip is its own piece of geometry now: see LIP_VERT
   // broken water is a heap of lumps, tallest right where it lands
   float band = smoothstep(-0.65, -0.3, q.loc) * (1.0 - smoothstep(0.3, 2.2, q.loc));
@@ -181,10 +181,10 @@ void main() {
   // with black lines between them, a white lip outlined in black, and a black line at its foot.
   // Toward the curl the lines sweep up into the lip, which is a real curl of geometry.
   const vec3 BLACK = vec3(0.04, 0.06, 0.09);
-  float sk = smoothstep(0.6, 0.9, q.brk) * size;
-  float fw = mix(1.1, 0.38, smoothstep(0.75, 1.0, q.brk)); // the face narrows as it stands up into a wall
+  float sk = smoothstep(0.3, 0.85, q.brk) * size; // eases in from well out on the shoulder
+  float fw = mix(1.1, 0.38, smoothstep(0.45, 1.0, q.brk)); // the face narrows as it stands up into a wall
   float u = clamp((q.loc + fw + 0.1) / fw, 0.0, 1.0); // 0 at the foot of the face, 1 at the lip
-  float t = smoothstep(0.78, 1.0, q.brk);         // 0 out on the shoulder, 1 where it is breaking
+  float t = smoothstep(0.55, 1.0, q.brk);         // 0 out on the shoulder, 1 where it is breaking
   float su = u * 3.0 - t * t * 1.6 + 0.2 * (fbm(w * 0.04) - 0.5);
   float fs = abs(fract(su) - 0.5) * 2.0; // 0 on a line, 1 in the middle of a band
   vec3 faceC = mix(vec3(0.20, 0.60, 0.78), vec3(0.50, 0.84, 0.90), step(0.5, fract(su * 0.5)));
@@ -523,8 +523,8 @@ export function createMapView(canvas) {
     dx /= dn; dy /= dn;
     // the same height the water shader gives the crest here
     const broken = sstep(0.96, 1.04, brk);
-    const pitch = sstep(0.62, 0.98, brk) * (1 - sstep(1.02, 1.3, brk)) * sstep(0.4, 1.0, h);
-    const top = m * S.sample(sw.HsShow, x, y) * (1 - 0.45 * broken) * sstep(0, 0.35, h) * (1 + 0.9 * pitch) * U.uVex.value;
+    const pitch = sstep(0.3, 0.98, brk) * (1 - sstep(1.02, 1.3, brk)) * sstep(0.4, 1.0, h);
+    const top = m * S.sample(sw.HsShow, x, y) * (1 - 0.45 * broken) * sstep(0, 0.35, h) * (1 + 0.3 * pitch) * U.uVex.value;
     // Hollow or crumbly? The Iribarren number: bed slope against wave steepness. Steep bed and
     // long swell throw a lip. A gentle bed lets the top dribble down the face.
     const per = 6.2832 / sw.w, L0 = (S.G * per * per) / 6.2832;
@@ -534,8 +534,8 @@ export function createMapView(canvas) {
     const hol = Math.max(0, Math.min(1, (xi - 0.3) / 0.9 + 0.25 * sim.offshore * Math.min(1, sim.inp.windKt / 12)));
     const life = (1 - sstep(1.1, 1.35, brk)) * sstep(0.5, 1.2, h);
     out.x = x; out.y = y; out.dx = dx; out.dy = dy; out.top = top; out.hol = hol;
-    out.R = top * (0.16 + 0.26 * hol) * life;          // a crumbler gets a small curl, a hollow wave a big one
-    out.end = sstep(0.8, 1.0, brk) * (1.5 + 2.5 * hol); // how far round, in radians: a hollow one goes right over
+    out.R = top * (0.2 + 0.3 * hol) * life;          // a crumbler gets a small curl, a hollow wave a big one
+    out.end = sstep(0.7, 1.0, brk) * (1.5 + 2.5 * hol); // how far round, in radians: a hollow one goes right over
     out.foam = sstep(1.0, 1.18, brk);
     return out;
   }
