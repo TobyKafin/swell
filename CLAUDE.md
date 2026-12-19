@@ -54,6 +54,10 @@ The lip is defined once, in `model.js`: `crestBrk` (how close to breaking, smoot
 
 `peelSign` and a ride's `sign` are +1 when the wave runs toward +x. Seen from the bluff that is to the right, which makes it a left: surfers name a wave from their own side, facing the beach. So +1 is a left and -1 is a right.
 
+## Leaving the wave and coming back
+
+Getting off the wave does not end the ride on its own; it costs speed. Out on the flat in front, and over the top at the back, the board bleeds speed fast (`flatF`, `backF` in `stepRide`). In front the wave catches you up. Over the back you have a second and a half to turn and drop in before it is a `kickout`. Along the line, running out ahead onto the fat shoulder slows you (the slope in `stepRideWorld` shrinks where the wave is not steep), and the ride is only `faded` if no part of the wave is still breaking within 48 m behind you (`r.ahead`), or you have waited seven and a half seconds for it.
+
 ## The physics in one paragraph
 
 The ride is simulated in a frame that moves with the wave. In that frame water flows up the face at the wave speed `c`. The board slides through the water along heading `th` at speed `q`, so over the face it moves `(q cos th, c + q sin th)`. To hold height you must point downhill, and gravity pays you for it. The curl advances at `c / tan(peel angle)`. If that is faster than you can go, the wave is a closeout.

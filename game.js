@@ -1160,7 +1160,7 @@ import { createMapView } from './mapview.js';
     ctx.fillRect(gx - 12, at(r.u || 0) - 2, 24, 4);
     if ((r.u || 0) > 0.97) hudText('going over the back: S', W / 2, H * 0.2, 18, '#ff9d8a', 'center', true);
     const cd = r.curl || 0;
-    hudText(r.inBarrel ? (cd < 1 ? 'deep. Any deeper and it eats you' : 'in the pocket') : cd < 1 ? 'the curl is on you' : cd > 14 ? 'way out in front. Slow down: A or D' : 'curl ' + cd.toFixed(0) + ' m behind', 16, 132, 13, r.inBarrel ? '#bff6ee' : cd < 1 ? '#ff9d8a' : cd > 14 ? '#ffd76a' : '#8ff0b2', 'left');
+    hudText(r.u < -0.3 ? 'out on the flat. Hold on: the wave is coming' : r.ahead ? 'ahead of the pocket. Stall and let it catch you' : r.u > 1.03 ? 'over the top. Turn back down, quick' : r.inBarrel ? (cd < 1 ? 'deep. Any deeper and it eats you' : 'in the pocket') : cd < 1 ? 'the curl is on you' : cd > 14 ? 'way out in front. Slow down: A or D' : 'curl ' + cd.toFixed(0) + ' m behind', 16, 132, 13, r.inBarrel ? '#bff6ee' : cd < 1 ? '#ff9d8a' : cd > 14 ? '#ffd76a' : '#8ff0b2', 'left');
   }
 
   // ---- Shared drawing ---------------------------------------------------------------------

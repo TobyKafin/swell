@@ -929,7 +929,13 @@
     const drag = r.k * (inp.stall ? (r.world ? 2.2 : 4) : 1) * (r.world ? 1 + 2.1 * r.chop : 1);
     // On the real wave, speed builds and bleeds at half the rate: same top speed for the same
     // line, but you feel it come on instead of being fired out of a gun.
-    r.q += (-G * S * Math.sin(r.th) - drag * r.q * r.q) * dt * (r.world ? 0.5 : 1);
+    // Off the wave you are a person standing on a plank in flat water, and the plank stops. Out
+    // on the flat in front there is no slope to feed you, and over the back there is none either:
+    // both bleed speed fast. In front that is all it costs you, because the wave is coming and
+    // will pick you up again. Over the back you have about a second to turn round and drop in.
+    const flatF = r.world ? clamp(-u / 0.5, 0, 1) : 0, backF = r.world ? clamp((u - 1) / 0.25, 0, 1) : 0;
+    r.q += (-G * S * (1 - backF) * Math.sin(r.th) - drag * r.q * r.q) * dt * (r.world ? 0.5 : 1);
+    r.q *= Math.exp(-(0.9 * flatF + 1.6 * backF) * dt);
     r.q = Math.max(r.q, 0.3);
 
     const vs = r.q * Math.cos(r.th);
@@ -1009,10 +1015,11 @@
     if (d < -(0.8 + 0.3 * r.Hb)) reason = 'foam';
     // (the lip has to have you for a third of a second: a twitch up the wall is not a wipeout)
     r.lipT = r.B > 0 && d >= 0 && d < r.B * 0.5 && u > 0.93 ? (r.lipT || 0) + dt : 0;
-    if (reason) { /* foam */ } else if (r.lipT > (r.world ? 0.3 : 0)) reason = 'lip';
-    else if (u > (r.world ? 1.15 : 1.08)) reason = 'kickout';
+    if (!reason && r.lipT > (r.world ? 0.3 : 0)) reason = 'lip';
+    r.backT = u > 1.08 ? (r.backT || 0) + dt : 0; // how long you have been over the top
+    if (reason) { /* already decided */ } else if (r.world ? r.backT > 1.5 || u > 2.2 : u > 1.08) reason = 'kickout';
     else if (r.s >= r.len) reason = 'made';
-    else if (r.y < -3 * r.Ymax) reason = 'outran';
+    else if (r.y < -(r.world ? 10 : 3) * r.Ymax) reason = 'outran'; // on the real wave only if you somehow got a long way clear: the beach usually ends it first
     if (reason) {
       if (reason === 'made') r.score += 500 * r.sizeF;
       // eaten in the tube: half of what this tube paid goes back
@@ -1127,7 +1134,9 @@
     r.k = 0.0675 / r.Hb;
     r.Ymax = 2 * r.Hb;
     r.Lsh = 6 * r.Hb + 4;
-    r.Sbase = (0.6 + 0.4 * r.hollow) * (1 - 0.25 * r.chop);
+    // Out on the fat shoulder there is not much hill left to slide down, so you slow, and the
+    // pocket catches you up. (Near the pocket, where a ride is spent, this factor is 1.)
+    r.Sbase = (0.6 + 0.4 * r.hollow) * (1 - 0.25 * r.chop) * (0.3 + 0.7 * sstep(0.4, 0.62, brk));
     r.B = barrel > 0 ? r.Hb * 1.5 * barrel + 0.5 : 0; // a tube is about as long as the wave is tall, and a bit
     r.sizeF = 0.6 + r.Hb * 0.5;
     r.sC = r.s - d;
@@ -1165,7 +1174,14 @@
     // Rolled into deep water and went fat. Not counted while the wave is still standing up under
     // an early takeoff: it has to have been steep once, or four seconds have to pass.
     r.woke = r.woke || brk >= 0.6; // (the summary reads this too: a wave that never stood up is not your fault)
-    r.fade = brk < 0.55 && (r.woke || r.t > 4) ? r.fade + dt : 0;
+    // And not counted while the wave is still breaking back along the line behind you: then you
+    // have only run out ahead of the pocket, and it is on its way. Slow down and it arrives.
+    let pocket = false;
+    if (brk < 0.55) for (let b = 8; b <= 48 && !pocket; b += 8) pocket = inMap(cx - ex * b, cy - ey * b) && brkAt(sim, r.n, cx - ex * b, cy - ey * b) > 0.85 && sample(sim.h, cx - ex * b, cy - ey * b) > 0.4;
+    r.ahead = pocket; // the HUD says so
+    // (It has seven and a half seconds to arrive. A wave that leaves you waiting longer than
+    // that on a flat shoulder has gone, whatever is happening back up the line.)
+    r.fade = brk < 0.55 && (r.woke || r.t > 4) ? r.fade + dt * (pocket ? 0.2 : 1) : 0;
     if (r.fade > 1.5) return finish('faded', ev);
     return ev;
   }
