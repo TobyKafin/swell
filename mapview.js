@@ -936,15 +936,16 @@ export function createMapView(canvas) {
   // The rider is a stick figure with joints, drawn fat: every limb is two capsules stretched
   // between points worked out each frame (hip, knee, foot; shoulder, elbow, hand). A pose is
   // just where the pelvis, feet and hands should be. The knees and elbows find themselves.
-  const panel = mat(0xd8523c), hairM = mat(0xe9c46a);
+  const panel = mat(0xd8523c), hairM = mat(0x5b3a24); // brunette
   const bone = (r, m2) => part(new THREE.CapsuleGeometry(r, 1, 3, 8), m2, body);
   const torso = bone(0.165, suit), chest = bone(0.18, panel);
   const pelvis = part(new THREE.SphereGeometry(0.165, 10, 8), suit, body);
   const head = new THREE.Group();
   body.add(head);
   part(new THREE.SphereGeometry(0.15, 12, 10), skin, head);
-  part(new THREE.SphereGeometry(0.036, 8, 6), skin, head, 0.148, -0.02, 0); // a nose, so the head has a front
-  part(new THREE.SphereGeometry(0.163, 12, 10, 0, 6.3, 0, 1.85), hairM, head, -0.012, 0.012, 0).rotation.z = 0.55; // salt-bleached mop
+  const nose = part(new THREE.SphereGeometry(0.042, 10, 8), skin, head, 0.155, -0.02, 0); // a nose, so the head has a front
+  nose.scale.set(1.35, 1, 1);
+  part(new THREE.SphereGeometry(0.163, 12, 10, 0, 6.3, 0, 1.85), hairM, head, -0.012, 0.012, 0).rotation.z = 0.55; // a mop of hair
   part(new THREE.SphereGeometry(0.1, 8, 6), suit, head, -0.1, -0.15, 0).scale.set(1, 0.7, 1.4); // the hood, pushed back
   const mkLimbs = (r1, r2, endGeo, endMat) => [0, 1].map(() => ({
     a: bone(r1, suit), b: bone(r2, suit), j: part(new THREE.SphereGeometry(r1 * 1.05, 8, 6), suit, body), e: part(endGeo, endMat, body),
@@ -954,6 +955,7 @@ export function createMapView(canvas) {
   legsL.forEach((l) => l.e.scale.set(1.25, 0.6, 1.25)); // bare feet, flat on the deck
   const shoulders = [0, 1].map(() => part(new THREE.SphereGeometry(0.075, 8, 6), suit, body));
   inked(rig, 0.03);
+  nose.children[0].scale.setScalar(1.3); // a fat cartoon line round the nose
   // the leash, from the tail of the board to the back ankle. Too thin to outline.
   const leash = [0, 1].map(() => part(new THREE.CapsuleGeometry(0.014, 1, 2, 5), mat(0x15191c), rig));
   surfer.scale.setScalar(BIG);
