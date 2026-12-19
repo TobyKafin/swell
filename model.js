@@ -81,7 +81,7 @@
   SPOTS.arena = {
     shore: [[-200, 150], [-170, 145], [-140, 120], [-110, 80], [-80, 55], [-40, 42], [0, 38], [40, 45], [70, 70], [95, 120], [115, 175], [140, 215], [170, 235], [200, 240]].map(([x, y]) => ({ x, y, slope: 5 })),
     slope: 5, barH: 0, barD: 70, barGap: 150,
-    pier: { x: -18, y0: 30, y1: 135 },
+    pier: { x: -18, y0: 16, y1: 135 },
     features: [{ type: 'reef', x: 70, y: 225, r: 70, w: 28, ang: 50, depth: 1.7 }, { type: 'reef', x: -105, y: 150, r: 40, w: 22, ang: -35, depth: 1.3 }].concat(
       [[88, 150, 9, 6, 20, 2.5], [72, 128, 7, 5, -10, 2], [104, 196, 8, 5, 40, 3], [-128, 128, 8, 6, 10, 2.5], [-150, 168, 9, 6, -20, 3], [-52, 92, 3, 2, 0, 0.6]]
         .map(([x, y, r, w, ang, hgt]) => ({ type: 'rocks', x, y, r, w, ang, hgt }))),
@@ -454,7 +454,8 @@
     const L0 = (G * period * period) / (2 * Math.PI);
     const bed = Math.max(0.005, (sample(sim.h, x - 6 * dx, y - 6 * dy) - sample(sim.h, x + 6 * dx, y + 6 * dy)) / 12);
     const xi = bed / Math.sqrt(Math.max(Hb, 0.05) / L0);
-    const hollow = clamp((xi - 0.3) / 0.9 + 0.25 * sim.offshore * Math.min(1, sim.inp.windKt / 12), 0, 1);
+    // an onshore wind crumbles the lip however steep the reef: hollowness is scaled by how clean it is
+    const hollow = clamp(clamp((xi - 0.3) / 0.9, 0, 1) * (0.35 + 0.65 * (1 - sim.chop)) + 0.25 * sim.offshore * Math.min(1, sim.inp.windKt / 12), 0, 1);
 
     let len = 80, peelRatio = here.cot, spread = 0;
     if (trace) {
@@ -551,12 +552,29 @@
   }
   // What a competent surfer does: hold a line a set way up the face, and slow down when too
   // far out in front of the curl.
-  function autopilot(r, target) {
+  function autopilot(r, target, stallAt) {
     const Y = faceLen(r, r.s), u = r.y / Y, vy = r.c + r.q * Math.sin(r.th), want = (target - u) * Y * 2.5;
-    return { up: vy < want - 0.2, down: vy > want + 0.2, stall: !!r.world && r.curl > 14 };
+    return { up: vy < want - 0.2, down: vy > want + 0.2, stall: !!r.world && r.curl > (stallAt || 14) };
   }
   // Ride the real wave from (x, y) on the next few waves that allow a pop-up. Returns averages.
-  function trialRides(sim, x, y, waves, dt, from) {
+  // Where to sit for the peak at (x, y): of a few spots along the wave's path through it, the one
+  // where the most moments allow a pop-up. A few meters seaward of a steep ledge nothing does.
+  function sitSpot(sim, x, y) {
+    const dx = sample(sim.sw1.dx, x, y), dy = sample(sim.sw1.dy, x, y), per = sim.inp.period;
+    let best = [x, y], most = -1;
+    for (const off of [0, 3, -3, 6, -6]) {
+      const px = x + dx * off, py = y + dy * off;
+      if (sample(sim.h, px, py) < 0.8) continue;
+      let n = 0;
+      for (let t = 30; t < 30 + per * 10; t += 0.15) if (popUp(sim, px, py, t, PADDLE_MAX).ok) n++;
+      if (n > most) {
+        most = n;
+        best = [px, py];
+      }
+    }
+    return best;
+  }
+  function trialRides(sim, x, y, waves, dt, from, stallAt) {
     const out = {}, per = sim.inp.period, t0 = from === undefined ? 30 : from, end = t0 + per * 40;
     let tt = t0, n = 0, secs = 0, dist = 0, tube = 0, bad = false;
     for (let w = 1; w <= waves; w++) {
@@ -570,7 +588,7 @@
       const rand = () => (a = (a * 1664525 + 1013904223) >>> 0) / 4294967296;
       const r = createRideWorld(sim, p.n, x, y, tt, rand, p.u);
       for (let t = tt; !r.over && r.t < 120; t += dt) {
-        stepRideWorld(r, dt, autopilot(r, 0.6), rand, t);
+        stepRideWorld(r, dt, autopilot(r, 0.6, stallAt), rand, t);
         if (r.inBarrel) tube += dt;
       }
       if (!Number.isFinite(r.q) || !Number.isFinite(r.wx) || !Number.isFinite(r.wy)) bad = true;
@@ -591,6 +609,7 @@
     const size = clamp((spot.faceFt - 1) / 4, 0, 1);
     let rating = 5 * Math.pow(size, 0.7) * (0.25 + 0.35 * spot.clean + 0.4 * shapeScore(pr));
     if (spot.ride) rating *= 0.55 + 0.45 * clamp(spot.ride.secs / 12, 0, 1); // stars are for rides, not for looks
+    if (spot.ride && spot.ride.n && (spot.ride.out.rocks || 0) * 2 >= spot.ride.n) rating *= 0.5; // and not for rides that end on the rocks
     rating = Math.round(rating * 2) / 2;
     let verdict;
     if (spot.chop > 0.6) verdict = 'The wind is blowing from the sea and has ruined everything. It does that.';
@@ -665,6 +684,8 @@
     const r = { ok: false, why: '', n, m, steep, u, need: 1.8 - 1.0 * t, lo: 0.25 + 0.25 * t, hi: 0.92 - 0.17 * t, quality: 0 };
     const fail = (why) => ((r.why = why), r);
     if (u < 0 || u > 1.6) return fail('flat'); // between waves
+    const pr = sim.inp.pier;
+    if (pr && Math.abs(x - pr.x) < 7 && y > pr.y0 && y < pr.y1 + 4) return fail('pier');
     if (steep > 1.06) return fail('broken');
     if (steep < 0.72) return fail('soft');
     if (m * sample(sw.Hs, x, y) < 0.25) return fail('small');
@@ -711,7 +732,7 @@
     let Y = faceLen(r, r.s);
     let u = r.y / Y;
     const S = slopeAt(r, d, u);
-    const drag = r.k * (inp.stall ? 4 : 1);
+    const drag = r.k * (inp.stall ? (r.world ? 2.2 : 4) : 1); // dragging a hand slows you. It should not stop you dead.
     // On the real wave, speed builds and bleeds at half the rate: same top speed for the same
     // line, but you feel it come on instead of being fired out of a gun.
     r.q += (-G * S * Math.sin(r.th) - drag * r.q * r.q) * dt * (r.world ? 0.5 : 1);
@@ -753,7 +774,9 @@
     r.prevVy = vy;
 
     const wasIn = r.inBarrel;
-    r.inBarrel = r.B > 0 && d >= -0.5 && d <= r.B && u > 0.2 && u < 0.9;
+    // On the real wave the barrel is where the picture has one: the crest behind you is throwing
+    // (the lip only reaches over a head from about 0.86 of breaking) and the curl is close.
+    r.inBarrel = r.B > 0 && d >= -0.5 && d <= r.B && u > 0.2 && u < 0.9 && (!r.world || r.steep >= 0.86);
     if (r.inBarrel) {
       r.barrelT += dt;
       r.score += 400 * r.sizeF * dt;
@@ -868,7 +891,7 @@
     r.Ymax = 2 * r.Hb;
     r.Lsh = 6 * r.Hb + 4;
     r.Sbase = (0.6 + 0.4 * r.hollow) * (1 - 0.25 * r.chop);
-    r.B = barrel > 0 ? r.Hb * 3.5 * barrel + 1 : 0;
+    r.B = barrel > 0 ? r.Hb * 1.5 * barrel + 0.5 : 0; // a tube is about as long as the wave is tall, and a bit
     r.sizeF = 0.6 + r.Hb * 0.5;
     r.sC = r.s - d;
     const ev = stepRide(r, dt, inp, rand);
@@ -902,13 +925,18 @@
       if (pr && Math.abs(r.wx - pr.x) < 2.8 && r.wy > pr.y0 && r.wy < pr.y1) return finish('pier', ev);
       if (sample(sim.h, r.wx, r.wy) < 0.35) return finish('beach', ev);
     }
-    r.fade = brk < 0.55 ? r.fade + dt : 0; // rolled into deep water and went fat
+    // A blown-out sea is a field of lumps, and sooner or later one of them has your name on it.
+    if (r.chop > 0.5 && rand() < (r.chop - 0.5) * 0.6 * dt) return finish('bucked', ev);
+    // Rolled into deep water and went fat. Not counted while the wave is still standing up under
+    // an early takeoff: it has to have been steep once, or four seconds have to pass.
+    r.woke = r.woke || brk >= 0.6;
+    r.fade = brk < 0.55 && (r.woke || r.t > 4) ? r.fade + dt : 0;
     if (r.fade > 1.5) return finish('faded', ev);
     return ev;
   }
 
   return {
     G, FT, GAM, GRID, SPOTS, PRESETS, FEATURE_DEFAULTS, clamp, sizeName, windName, shoreY, shoreSlope, buildSim, sample, setMult, waveAt,
-    rideCondAt, bestSpot, trialRides, autopilot, report, faceLen, slopeAt, createRide, stepRide, popUp, PADDLE_MAX, createRideWorld, stepRideWorld, crestSnap,
+    rideCondAt, bestSpot, trialRides, sitSpot, autopilot, report, faceLen, slopeAt, createRide, stepRide, popUp, PADDLE_MAX, createRideWorld, stepRideWorld, crestSnap,
   };
 });

@@ -225,10 +225,8 @@ import { createMapView } from './mapview.js';
   };
   function placeMe() {
     if (spot) {
-      // a few meters outside the peak, where a set wave is about to stand up
-      const dx = S.sample(sim.sw1.dx, spot.x, spot.y), dy = S.sample(sim.sw1.dy, spot.x, spot.y);
-      me.x = spot.x - dx * 4;
-      me.y = spot.y - dy * 4;
+      // at the peak, or a few meters along the wave's path from it: wherever the most waves can be caught
+      [me.x, me.y] = S.sitSpot(sim, spot.x, spot.y);
     } else {
       me.x = 0;
       me.y = 200;
@@ -366,6 +364,7 @@ import { createMapView } from './mapview.js';
     broken: 'That one has already broken here. Paddle further out.',
     soft: 'Not steep enough here. It rolls under you. Paddle in, or wait for a bigger one.',
     small: 'There is not enough wave there to stand up on.',
+    pier: 'Not under the pier. Paddle clear of it first.',
     edge: 'Too far out. The wave is still off the edge of the map. Paddle in a little.',
     early: 'Too early. It has not picked you up yet.',
     late: 'Too late. It slid out from under you.',
@@ -477,6 +476,8 @@ import { createMapView } from './mapview.js';
           x -= ride.dirx * 3;
           y -= ride.diry * 3;
         }
+        const pr = inputs.pier; // and not left standing among the piles
+        if (pr && Math.abs(x - pr.x) < 8 && y < pr.y1 + 4) x = pr.x + (x >= pr.x ? 9 : -9);
         me.x = x;
         me.y = y;
         me.lastN = null;
@@ -983,7 +984,7 @@ import { createMapView } from './mapview.js';
 
   function endRide(reason) {
     const r = ride;
-    const wiped = reason === 'foam' || reason === 'lip' || reason === 'closeout' || reason === 'rocks' || reason === 'pier';
+    const wiped = reason === 'foam' || reason === 'lip' || reason === 'closeout' || reason === 'rocks' || reason === 'pier' || reason === 'bucked';
     session.score += r.score;
     session.waves++;
     if (wiped) session.wipeouts++;
@@ -994,6 +995,8 @@ import { createMapView } from './mapview.js';
         window.localStorage.setItem('swell.best', String(best));
       } catch (e) { /* fine */ }
     }
+    // A long ride that runs out into deep water is the ride going right, not wrong.
+    const good = reason === 'faded' && (r.t > 7 || r.barrelT > 2);
     const titles = {
       foam: 'Eaten by the whitewater',
       lip: 'The lip landed on you',
@@ -1003,6 +1006,7 @@ import { createMapView } from './mapview.js';
       closeout: 'It closed out on you',
       rocks: 'You found the rocks',
       pier: 'You found the pier',
+      bucked: 'The chop bucked you off',
       beach: 'Rode it to the sand',
       faded: 'The wave backed off',
     };
@@ -1015,10 +1019,11 @@ import { createMapView } from './mapview.js';
       closeout: 'The whole wall came down at once. Nothing to be done but pick a better one.',
       rocks: 'They were on the map. They are always on the map.',
       pier: 'It has stood there for decades. It was not going to move for you.',
+      bucked: 'The wind has turned the sea into a ploughed field. Come back when it blows from the land.',
       beach: 'All the way in. Now you have to paddle back out.',
       faded: 'It rolled into deep water and went fat. Stay closer to the curl next time.',
     };
-    summary = { wiped, title: titles[reason], note: notes[reason], score: r.score, dist: r.dist, barrelT: r.barrelT, turns: r.turns, top: r.maxSpeed, newBest };
+    summary = { wiped, title: good ? 'Out into the channel' : titles[reason], note: good ? 'The wave ran out into deep water and let you go. That is how a good one ends.' : notes[reason], score: r.score, dist: r.dist, barrelT: r.barrelT, turns: r.turns, top: r.maxSpeed, newBest };
     if (wiped) {
       mode = 'wipeout';
       wipeT = 0;
@@ -1578,6 +1583,6 @@ import { createMapView } from './mapview.js';
     showCam(false);
     renderInspector();
   }
-  window.__swell = { get mode() { return mode; }, get ride() { return ride; }, get sim() { return sim; }, me, inputs, session };
+  window.__swell = { get mode() { return mode; }, get ride() { return ride; }, get sim() { return sim; }, me, get inputs() { return inputs; }, session };
   window.requestAnimationFrame(frame);
 })();
