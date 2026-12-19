@@ -124,6 +124,8 @@ import { createMapView } from './mapview.js';
   }
   document.querySelectorAll('[data-preset]').forEach((b) => {
     b.addEventListener('click', () => {
+      // Not mid-ride: the ride is on the old sea, and the picture would be of the new one.
+      if (mode !== 'lineup') return b.blur();
       const name = b.getAttribute('data-preset');
       activePreset = name === 'dice' ? null : { b, js: null };
       if (name === 'dice') {
@@ -345,7 +347,14 @@ import { createMapView } from './mapview.js';
   function rideCam(dt) {
     const r = ride, k = r.Hb, vex = mapView.vex();
     const a = 4.5 + 2.2 * k, b = 6 + 3 * k;
-    const cx = r.wx + r.ex * a + r.dirx * b, cy = r.wy + r.ey * a + r.diry * b;
+    // Out in front and toward the beach. If that spot is dry land, come in closer until it is
+    // not: the camera has no idea how tall the bluff is and would end up inside it.
+    let cx = r.wx, cy = r.wy;
+    for (const sc of [1, 0.8, 0.6, 0.45, 0.3, 0.15]) {
+      cx = r.wx + (r.ex * a + r.dirx * b) * sc;
+      cy = r.wy + (r.ey * a + r.diry * b) * sc;
+      if (S.sample(sim.h, cx, cy) > 0.3) break;
+    }
     const wet = (x, y) => (S.sample(sim.h, x, y) > 0 ? waterLift(x, y) * vex : 0);
     const want = { x: cx, y: cy, h: wet(cx, cy) + 1.6 + 0.8 * k, lx: r.wx - r.ex * (1 + 0.9 * k), ly: r.wy - r.ey * (1 + 0.9 * k), lh: wet(r.wx, r.wy) + 0.9 };
     const f = rideSnap ? 1 : Math.min(1, dt * 4);
@@ -360,7 +369,11 @@ import { createMapView } from './mapview.js';
     // the board points along the crest, turned down the face or up it by however you are steering
     const hx = r.ex * Math.cos(r.th) - r.dirx * Math.sin(r.th), hy = r.ey * Math.cos(r.th) - r.diry * Math.sin(r.th);
     const wipe = mode === 'wipeout' ? wipeT : mode === 'summary' && summary && summary.wiped ? 1.3 : 0;
-    mapView.setSurfer(r.wx, r.wy, S.sample(sim.h, r.wx, r.wy) > 0 ? waterLift(r.wx, r.wy) : 0, Math.atan2(hy, hx), false, clock, dt, false,
+    // You stand up out in front of the wall and it comes to you: for the first moment, glide
+    // from where you stood up to where the ride has you.
+    const g = clamp(r.t / 0.8, 0, 1), e = g * g * (3 - 2 * g);
+    const sx = r.x0 + (r.wx - r.x0) * e, sy = r.y0 + (r.wy - r.y0) * e;
+    mapView.setSurfer(sx, sy, S.sample(sim.h, sx, sy) > 0 ? waterLift(sx, sy) : 0, Math.atan2(hy, hx), false, clock, dt, false,
       { bank: -r.sign * clamp(r.th, -1, 1) * 0.35, crouch: r.inBarrel ? 1 : clamp(1.2 - r.q / Math.max(r.c, 1), 0, 0.6), wipe });
     mapView.render(clock);
   }

@@ -671,13 +671,14 @@
   // here, and how far along the crest the whitewater has got. So the wave closes out where
   // the sim says it does, rocks are where the rocks are, and the beach is where it ends.
   const brkAt = (sim, n, x, y) => waveAt(sim, x, y, n) / Math.max(sample(sim.M, x, y), 0.02);
-  const inMap = (x, y) => x > GRID.X0 + 5 && x < GRID.X0 + GRID.LX - 5 && y > 4 && y < GRID.LY - 6;
+  // Looser than anywhere the lineup lets you sit, or a takeoff near the edge would end before it began.
+  const inMap = (x, y) => x > GRID.X0 + 1.5 && x < GRID.X0 + GRID.LX - 1.5 && y > 2 && y < GRID.LY - 2;
   // Slide (x, y) along the direction of travel until it sits on the crest of wave n at time t.
   // Crests are contours of travel time. Returns [x, y, speed of the crest there].
-  function crestSnap(sim, n, t, x, y) {
+  function crestSnap(sim, n, t, x, y, iters) {
     const T = sim.sw1.T, target = t - (6.2832 * n) / sim.sw1.w, D = 2.5;
     let g2 = 1;
-    for (let k = 0; k < 3; k++) {
+    for (let k = 0; k < (iters || 3); k++) {
       const gx = (sample(T, x + D, y) - sample(T, x - D, y)) / (2 * D), gy = (sample(T, x, y + D) - sample(T, x, y - D)) / (2 * D);
       g2 = gx * gx + gy * gy;
       if (!(g2 > 1e-8)) break;
@@ -690,13 +691,13 @@
   const sstep = (a, b, v) => { const q = clamp((v - a) / (b - a), 0, 1); return q * q * (3 - 2 * q); };
   // n: which wave. (x, y): where you stood up. t: the sim clock. u0: how far up the face (0 foot, 1 crest).
   function createRideWorld(sim, n, x, y, t, rand, u0) {
-    let [cx, cy] = crestSnap(sim, n, t, x, y);
+    let [cx, cy] = crestSnap(sim, n, t, x, y, 12); // the crest can be a long way behind you in deep water
     let dx = sample(sim.sw1.dx, cx, cy), dy = sample(sim.sw1.dy, cx, cy);
     const dn = Math.hypot(dx, dy) || 1;
     // go the way the wave is peeling: toward the side that has not broken yet
     const sign = brkAt(sim, n, cx - (dy / dn) * 6, cy + (dx / dn) * 6) <= brkAt(sim, n, cx + (dy / dn) * 6, cy - (dx / dn) * 6) ? 1 : -1;
     // if it is already crumbling right where you stood up, angle the takeoff out onto the shoulder
-    for (let k = 0; k < 8 && brkAt(sim, n, cx, cy) > 0.95; k++) {
+    for (let k = 0; k < 4 && brkAt(sim, n, cx, cy) > 0.95; k++) {
       cx += (-dy / dn) * sign * 2;
       cy += (dx / dn) * sign * 2;
       [cx, cy] = crestSnap(sim, n, t, cx, cy);
@@ -704,7 +705,19 @@
     const cond = rideCondAt(sim, cx, cy, waveAt(sim, cx, cy, n), false);
     const r = createRide(cond, 1, 5, rand);
     Object.assign(r, { sim, n, cx, cy, sign, len: Infinity, Vp: 0, world: true, fade: 0, wx: x, wy: y, dirx: dx / dn, diry: dy / dn, ex: (-dy / dn) * sign, ey: (dx / dn) * sign, steep: cond.steep, faceW: 8 });
-    if (u0 !== undefined) r.y = clamp(u0, 0.3, 0.85) * faceLen(r, r.s);
+    // Where on the face are you? Measure it: how far ahead of the crest you are, against how
+    // wide the face is drawn here. Then the first step leaves you where you already were.
+    const [, , cT] = crestSnap(sim, n, t, cx, cy);
+    const fw = 1.1 + (0.38 - 1.1) * sstep(0.45, 1.0, cond.steep);
+    r.faceW = Math.min(25, ((fw + 0.1) / 6.2832) * cT * (6.2832 / sim.sw1.w));
+    const ahead = (x - cx) * r.dirx + (y - cy) * r.diry;
+    const u = clamp(1 - ahead / r.faceW, 0.3, 0.85);
+    r.y = u * faceLen(r, r.s);
+    r.u = u;
+    r.wx = cx + r.dirx * (1 - u) * r.faceW;
+    r.wy = cy + r.diry * (1 - u) * r.faceW;
+    r.x0 = x; // where you stood up, so the picture can glide from there
+    r.y0 = y;
     return r;
   }
   function stepRideWorld(r, dt, inp, rand, t) {
@@ -717,7 +730,8 @@
       return ev;
     };
     const [cx, cy, cT] = crestSnap(sim, r.n, t, r.cx, r.cy);
-    if (!inMap(cx, cy)) return finish('made', []); // rode it clean off the edge of the map
+    // Rode it off the edge of the map. That only counts as making the wave if there was a ride.
+    if (!inMap(cx, cy)) return finish(r.dist > 30 ? 'made' : 'faded', []);
     if (sample(sim.h, cx, cy) < 0.4) return finish('beach', []);
     const cond = rideCondAt(sim, cx, cy, waveAt(sim, cx, cy, r.n), false);
     let dx = sample(sim.sw1.dx, cx, cy), dy = sample(sim.sw1.dy, cx, cy);
@@ -746,7 +760,7 @@
     r.cx = cx + ex * r.vs * dt;
     r.cy = cy + ey * r.vs * dt;
     const fw = 1.1 + (0.38 - 1.1) * sstep(0.45, 1.0, brk);
-    r.faceW = ((fw + 0.1) / 6.2832) * cT * (6.2832 / sim.sw1.w);
+    r.faceW = Math.min(25, ((fw + 0.1) / 6.2832) * cT * (6.2832 / sim.sw1.w)); // the cap is for the map's edge, where the field goes strange
     const off = (1 - r.u) * r.faceW;
     r.wx = r.cx + dx * off;
     r.wy = r.cy + dy * off;
