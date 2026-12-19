@@ -71,6 +71,17 @@ float vnoise(vec2 p) {
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
 }
+// distance to the nearest of a scatter of points: the stuff cauliflower foam is made of
+float blobs(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  float d = 1.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 g = vec2(float(x), float(y));
+    vec2 o = vec2(hash(i + g), hash(i + g + 37.0));
+    d = min(d, length(g + o - f));
+  }
+  return d;
+}
 float fbm(vec2 p) {
   float a = 0.5, s = 0.0;
   for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = p * 2.03 + 7.1; a *= 0.5; }
@@ -102,7 +113,20 @@ void main() {
   // there and let the shading alone suggest the swell.
   vec2 wc = clamp(vW, vec2(uGrid.x, 0.0), vec2(uGrid.x + uGrid.y, uGrid.z));
   float flat_ = 1.0 - smoothstep(40.0, 200.0, length(vW - wc));
-  vPos = vec3(vW.x, q.eta * uVex * flat_, -vW.y);
+  // Which way the wave is going: downhill in travel time, backwards.
+  vec2 tc = clamp(vec2((wc.x - uGrid.x) / uGrid.y, wc.y / uGrid.z), uCell.xy * 1.5, 1.0 - uCell.xy * 1.5);
+  vec2 g = vec2(texture2D(tA, tc + vec2(uCell.x, 0.0)).g - texture2D(tA, tc - vec2(uCell.x, 0.0)).g, texture2D(tA, tc + vec2(0.0, uCell.y)).g - texture2D(tA, tc - vec2(0.0, uCell.y)).g);
+  vec2 dir = length(g) > 1e-5 && length(g) < 1.2 * uCell.z ? normalize(g) : vec2(0.0, -1.0);
+  // A wave about to break stands up and throws its lip ahead of itself. A sheet of
+  // heights cannot overhang, so the top of the crest is slid shoreward instead.
+  float pitch = smoothstep(0.72, 1.0, q.brk) * (1.0 - smoothstep(1.02, 1.3, q.brk)) * smoothstep(0.4, 1.0, q.h);
+  float y = q.eta * (1.0 + 0.55 * pitch);
+  float lip = pitch * q.crest * q.crest * q.m * q.Hs * 3.4;
+  // broken water is a heap of lumps, tallest right where it lands
+  float band = smoothstep(-0.65, -0.3, q.loc) * (1.0 - smoothstep(0.3, 2.2, q.loc));
+  float lump = 1.0 - blobs(vW * 0.22 + vec2(0.0, uTime * 0.12));
+  y += q.broken * band * q.m * q.Hs * (0.25 + 0.75 * lump * lump) * 0.8 * smoothstep(0.0, 0.35, q.h);
+  vPos = vec3(vW.x + dir.x * lip * uVex * flat_, y * uVex * flat_, -(vW.y + dir.y * lip * uVex * flat_));
   gl_Position = projectionMatrix * viewMatrix * vec4(vPos, 1.0);
 }`;
 
@@ -145,8 +169,21 @@ void main() {
   float back = cut(0.12, q.loc) * (1.0 - cut(1.3, q.loc));
   col = mix(col, col * 1.22 + 0.04, front * size * 0.8);
   col = mix(col, col * 0.80, back * size * 0.9);
+  // A wave standing up to break gets the sign painter's treatment: the face in curved
+  // stripes of blue that follow the crest, ink between them, and a heavy ink line under the lip.
+  float sk = smoothstep(0.6, 0.95, q.brk) * size;
+  float u = clamp((q.loc + 1.2) / 1.1, 0.0, 1.0); // 0 at the foot of the face, 1 at the lip
+  float su = u * 3.0 + 0.3 * (fbm(w * 0.04) - 0.5);
+  float stripe = cut(0.5, abs(fract(su) - 0.5) * 2.0);
+  vec3 faceA = vec3(0.55, 0.86, 0.90), faceB = vec3(0.16, 0.56, 0.74);
+  vec3 faceC = mix(faceB, faceA, stripe);
+  faceC = mix(faceC, vec3(0.05, 0.22, 0.38), (1.0 - cut(0.16, abs(fract(su) - 0.5) * 2.0)) * 0.75);
+  col = mix(col, faceC, front * sk * cut(0.04, u));
   float line = cut(-0.13, q.loc) * (1.0 - cut(0.13, q.loc));
   col = mix(col, vec3(0.84, 0.96, 0.92), line * size * 0.9);
+  col = mix(col, vec3(1.0, 0.99, 0.95), cut(-0.2, q.loc) * (1.0 - cut(0.16, q.loc)) * sk); // the lip itself, white
+  col = mix(col, vec3(0.05, 0.16, 0.26), cut(0.16, q.loc) * (1.0 - cut(0.30, q.loc)) * sk * 0.85); // ink behind it
+  col = mix(col, vec3(0.05, 0.16, 0.26), cut(-1.3, q.loc) * (1.0 - cut(-1.2, q.loc)) * sk * 0.6); // and at the foot
 
   // wind: on a blown-out day, little white dabs all over the place
   float caps = cut(0.80 - 0.12 * uChop, fbm(w * 0.22 - uWindDir * uTime * 0.9) * (0.75 + 0.5 * vnoise(w * 1.3)));
@@ -155,15 +192,18 @@ void main() {
   float streak = cut(0.62, fbm(vec2(dot(w, wp) * 0.2, dot(w, uWindDir) * 0.035 - uTime * uWind * 0.5)));
   col = mix(col, col * 1.12, streak * uWind * 0.8);
 
-  // whitewater: a white shape with scalloped edges and an ink outline
+  // whitewater: cauliflower. Round white lobes, pale blue in the creases, an ink outline.
   float fn = fbm(w * 0.16 + vec2(0.0, uTime * 0.15));
+  float bl0 = blobs(w * 0.22 + vec2(0.0, uTime * 0.12));
   float band = smoothstep(-0.65, -0.3, q.loc) * (1.0 - smoothstep(0.3, 3.0, q.loc));
-  float foamV = q.broken * band * (0.55 + 0.9 * fn);
-  float laceV = (1.0 - smoothstep(0.45, 1.5, q.M)) * fbm(w * 0.11 - vec2(0.0, uTime * 0.04)) * step(0.02, q.h) * 0.95;
+  float foamV = q.broken * band * (0.5 + 0.5 * fn + 0.35 * (1.0 - bl0));
+  float laceV = (1.0 - smoothstep(0.45, 1.5, q.M)) * (0.9 * fbm(w * 0.11 - vec2(0.0, uTime * 0.04)) + 0.1 * (1.0 - blobs(w * 0.14 + 5.0))) * step(0.02, q.h) * 0.95;
   foamV = max(max(foamV, laceV), caps * 0.7);
-  col = mix(col, INK, cut(0.40, foamV) * 0.6);
-  col = mix(col, vec3(0.80, 0.93, 0.90), cut(0.47, foamV));
-  col = mix(col, vec3(1.0, 0.99, 0.95), cut(0.58, foamV));
+  col = mix(col, vec3(0.05, 0.16, 0.26), cut(0.40, foamV) * 0.8);
+  col = mix(col, vec3(0.74, 0.90, 0.94), cut(0.455, foamV));
+  col = mix(col, vec3(1.0, 0.99, 0.95), cut(0.56, foamV));
+  // creases between the lobes of a fresh pile
+  col = mix(col, vec3(0.62, 0.84, 0.93), cut(0.62, foamV) * q.broken * band * cut(0.40, bl0) * 0.9);
 
   // the line where an average wave starts to break
   float bl = 1.0 - smoothstep(0.0, 1.6, abs(q.M - 1.0) / max(fwidth(q.M), 1e-4));
