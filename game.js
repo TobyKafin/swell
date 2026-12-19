@@ -327,10 +327,42 @@ import { createMapView } from './mapview.js';
       return say('Too late. Over the falls.');
     }
     if (!p.ok) return say(POP_SAYS[p.why]);
-    const c = S.rideCondAt(sim, me.x, me.y, p.m, true);
-    startRide(c, clamp((1 - c.steep) * 40 + 3, 2.5, 14));
+    startRideWorld(p);
     ride.q *= 0.85 + 0.25 * p.quality; // a clean, fast takeoff starts you quicker
     me.v = 0;
+  }
+  // Up and riding, on the wave that is actually under you, in the cove you are actually in.
+  function startRideWorld(p) {
+    ride = S.createRideWorld(sim, p.n, me.x, me.y, clock, Math.random, p.u);
+    rideCond = { peelSign: ride.sign };
+    fx = { trail: [], floats: [], barrelGlow: 0 };
+    rideSnap = true;
+    mode = 'ride';
+  }
+  // The ride camera: out in front of the surfer and toward the beach, looking back at them and the curl.
+  let rideSnap = false;
+  const rcam = { x: 0, y: 0, h: 3, lx: 0, ly: 0, lh: 1 };
+  function rideCam(dt) {
+    const r = ride, k = r.Hb, vex = mapView.vex();
+    const a = 4.5 + 2.2 * k, b = 6 + 3 * k;
+    const cx = r.wx + r.ex * a + r.dirx * b, cy = r.wy + r.ey * a + r.diry * b;
+    const wet = (x, y) => (S.sample(sim.h, x, y) > 0 ? waterLift(x, y) * vex : 0);
+    const want = { x: cx, y: cy, h: wet(cx, cy) + 1.6 + 0.8 * k, lx: r.wx - r.ex * (1 + 0.9 * k), ly: r.wy - r.ey * (1 + 0.9 * k), lh: wet(r.wx, r.wy) + 0.9 };
+    const f = rideSnap ? 1 : Math.min(1, dt * 4);
+    rideSnap = false;
+    for (const q in want) rcam[q] += (want[q] - rcam[q]) * f;
+    const ddx = rcam.lx - rcam.x, ddy = rcam.ly - rcam.y, flat = Math.hypot(ddx, ddy) || 1;
+    mapView.setView((Math.atan2(rcam.h - rcam.lh, flat) * 180) / Math.PI, (Math.atan2(ddx, ddy) * 180) / Math.PI, 0, { x: rcam.x, y: rcam.y, h: rcam.h });
+  }
+  function drawRideWorld(dt) {
+    const r = ride;
+    rideCam(dt);
+    // the board points along the crest, turned down the face or up it by however you are steering
+    const hx = r.ex * Math.cos(r.th) - r.dirx * Math.sin(r.th), hy = r.ey * Math.cos(r.th) - r.diry * Math.sin(r.th);
+    const wipe = mode === 'wipeout' ? wipeT : mode === 'summary' && summary && summary.wiped ? 1.3 : 0;
+    mapView.setSurfer(r.wx, r.wy, S.sample(sim.h, r.wx, r.wy) > 0 ? waterLift(r.wx, r.wy) : 0, Math.atan2(hy, hx), false, clock, dt, false,
+      { bank: -r.sign * clamp(r.th, -1, 1) * 0.35, crouch: r.inBarrel ? 1 : clamp(1.2 - r.q / Math.max(r.c, 1), 0, 0.6), wipe });
+    mapView.render(clock);
   }
   function startRide(c, d0) {
     rideCond = c;
@@ -343,7 +375,21 @@ import { createMapView } from './mapview.js';
   }
   function onSpace() {
     if (mode === 'lineup') tryCatch();
-    else if (mode === 'summary') mode = 'lineup';
+    else if (mode === 'summary') {
+      if (ride && ride.world) {
+        // you are wherever the wave left you. If that is the sand, wade back out to where it floats.
+        let x = clamp(ride.wx, GRID.X0 + 8, GRID.X0 + GRID.LX - 8), y = clamp(ride.wy, 6, GRID.LY - 10);
+        for (let k = 0; k < 40 && S.sample(sim.h, x, y) < 0.9; k++) {
+          x -= ride.dirx * 3;
+          y -= ride.diry * 3;
+        }
+        me.x = x;
+        me.y = y;
+        me.lastN = null;
+        if (!surfAfter && !surfView) showCam();
+      }
+      mode = 'lineup';
+    }
   }
 
   // ---- Editing the coast ---------------------------------------------------------------
@@ -815,19 +861,20 @@ import { createMapView } from './mapview.js';
   }
 
   // ---- Ride ----------------------------------------------------------------------------
-  function stepRideMode(dt) {
+  function stepRideMode(dt, at) {
     const r = ride;
-    let inp = { up: kUp(), down: kDown(), stall: kLeft() };
+    // on the real wave, either key that points back at the curl is the brake
+    let inp = { up: kUp(), down: kDown(), stall: r.world ? kLeft() || kRight() : kLeft() };
     if (AUTO) {
       const Yf = S.faceLen(r, r.s);
       const want = (0.55 + 0.3 * Math.sin(r.t * 1.6) - r.y / Yf) * Yf * 2.5;
       const vy = r.c + r.q * Math.sin(r.th);
-      inp = { up: vy < want - 0.2, down: vy > want + 0.2, stall: false };
+      inp = { up: vy < want - 0.2, down: vy > want + 0.2, stall: r.world && r.curl > 14 };
     }
-    const ev = S.stepRide(r, dt, inp, Math.random);
+    const ev = r.world ? S.stepRideWorld(r, dt, inp, Math.random, at) : S.stepRide(r, dt, inp, Math.random);
     for (const e of ev) {
-      if (e.type === 'turn') fx.floats.push({ text: e.label + ' +' + e.pts, s: r.s, y: r.y, t: 0 });
-      else if (e.type === 'barrel') fx.floats.push({ text: 'Barrel!', s: r.s, y: r.y, t: 0 });
+      if (e.type === 'turn') fx.floats.push({ text: e.label + ' +' + e.pts, s: r.s, y: r.y, wx: r.wx, wy: r.wy, t: 0 });
+      else if (e.type === 'barrel') fx.floats.push({ text: 'Barrel!', s: r.s, y: r.y, wx: r.wx, wy: r.wy, t: 0 });
       else if (e.type === 'end') endRide(e.reason);
     }
     fx.trail.push({ s: r.s, y: r.y, t: 0 });
@@ -836,7 +883,7 @@ import { createMapView } from './mapview.js';
 
   function endRide(reason) {
     const r = ride;
-    const wiped = reason === 'foam' || reason === 'lip';
+    const wiped = reason === 'foam' || reason === 'lip' || reason === 'closeout' || reason === 'rocks';
     session.score += r.score;
     session.waves++;
     if (wiped) session.wipeouts++;
@@ -853,6 +900,10 @@ import { createMapView } from './mapview.js';
       kickout: 'Out the back',
       made: 'Made it to the end',
       outran: 'You outran the wave',
+      closeout: 'It closed out on you',
+      rocks: 'You found the rocks',
+      beach: 'Rode it to the sand',
+      faded: 'The wave backed off',
     };
     const notes = {
       foam: 'The curl was faster than you. Ride higher, or find a spot that peels slower.',
@@ -860,8 +911,12 @@ import { createMapView } from './mapview.js';
       kickout: 'You went over the top. The wave went on without you.',
       made: 'The whole wave, start to finish. Nice.',
       outran: 'It is still back there somewhere.',
+      closeout: 'The whole wall came down at once. Nothing to be done but pick a better one.',
+      rocks: 'They were on the map. They are always on the map.',
+      beach: 'All the way in. Now you have to paddle back out.',
+      faded: 'It rolled into deep water and went fat. Stay closer to the curl next time.',
     };
-    summary = { title: titles[reason], note: notes[reason], score: r.score, dist: r.dist, barrelT: r.barrelT, turns: r.turns, top: r.maxSpeed, newBest };
+    summary = { wiped, title: titles[reason], note: notes[reason], score: r.score, dist: r.dist, barrelT: r.barrelT, turns: r.turns, top: r.maxSpeed, newBest };
     if (wiped) {
       mode = 'wipeout';
       wipeT = 0;
@@ -884,8 +939,14 @@ import { createMapView } from './mapview.js';
     const flip = rideCond.peelSign < 0;
     ctx.clearRect(0, 0, W, H);
     for (const f of fx.floats) {
-      const p = view3d.project(r, f.s, f.y, W, H);
-      if (flip) p.x = W - p.x;
+      let p;
+      if (r.world) {
+        const q = PJ(f.wx, f.wy);
+        p = { x: q[0], y: q[1] };
+      } else {
+        p = view3d.project(r, f.s, f.y, W, H);
+        if (flip) p.x = W - p.x;
+      }
       ctx.globalAlpha = clamp(1.6 - f.t, 0, 1);
       hudText(f.text, clamp(p.x, 80, W - 80), clamp(p.y - 70 - f.t * 40, 60, H - 40), 20, '#fff3b0', 'center', true);
     }
@@ -898,6 +959,11 @@ import { createMapView } from './mapview.js';
     hudText(Math.round(r.score) + ' pts', 16, 74, 22, '#ffffff', 'left', true);
     hudText((r.q * 2.237).toFixed(0) + ' mph', 16, 96, 13, '#eaf7f8', 'left');
     hudText((r.Hb / S.FT).toFixed(1) + ' ft face, going ' + (flip ? 'left' : 'right'), 16, 114, 13, '#eaf7f8', 'left');
+    if (r.world) {
+      const cd = r.curl || 0;
+      hudText(cd < 1 ? 'the curl is on you' : cd > 14 ? 'way out in front. Slow down: A or D' : 'curl ' + cd.toFixed(0) + ' m behind', 16, 132, 13, cd < 1 ? '#ff9d8a' : cd > 14 ? '#ffd76a' : '#8ff0b2', 'left');
+      return;
+    }
     // progress: white is the curl, yellow is you
     const bw = Math.min(360, W * 0.4), bx = W / 2 - bw / 2;
     const at = (v) => (flip ? bx + bw * (1 - v) : bx + bw * v);
@@ -1005,7 +1071,7 @@ import { createMapView } from './mapview.js';
   // ---- Main loop ---------------------------------------------------------------------------
   const KEYS = {
     lineup: [['W A S D', 'paddle'], ['F', 'get in the water'], ['C', 'move the camera'], ['Drag', 'move a dot, or yourself'], ['Double-click', 'add a shore point'], ['Right-click', 'delete']],
-    ride: [['W S', 'steer up and down'], ['A', 'stall']],
+    ride: [['W', 'up the face'], ['S', 'down the face'], ['A or D', 'slow down, let the curl catch up']],
     surf: [['W', 'paddle for the beach'], ['Space', 'pop up'], ['Q', 'look back'], ['A S D', 'shuffle about'], ['F', 'back to the map']],
     wipeout: [],
     summary: [['Space', 'paddle back out']],
@@ -1061,7 +1127,7 @@ import { createMapView } from './mapview.js';
     last = ts;
     clock += dt;
     if (mode !== shownMode) showMode();
-    const want = mode === 'lineup' ? 'map' : 'ride';
+    const want = mode === 'lineup' || (ride && ride.world) ? 'map' : 'ride';
     if (want !== shown) {
       shown = want;
       $('viewmap').style.visibility = want === 'map' ? 'visible' : 'hidden';
@@ -1077,19 +1143,21 @@ import { createMapView } from './mapview.js';
     } else {
       if (mode === 'ride') {
         // two half steps keep the steering crisp on slow frames
-        stepRideMode(dt / 2);
-        if (mode === 'ride') stepRideMode(dt / 2);
+        stepRideMode(dt / 2, clock - dt / 2);
+        if (mode === 'ride') stepRideMode(dt / 2, clock);
       } else if (mode === 'wipeout') {
         wipeT += dt;
-        ride.sC += ride.Vp * dt;
+        if (!ride.world) ride.sC += ride.Vp * dt;
         if (wipeT > 1.3) mode = 'summary';
       }
       const live = mode === 'summary' ? 0 : dt;
       stepFx(live);
-      view3d.render(ride, {
-        mode, wipeT, dt: live, clock, trail: fx.trail, barrel: fx.barrelGlow,
-        blow: Math.max(0, sim.offshore) * clamp(inputs.windKt / 20, 0, 1),
-      });
+      if (ride.world) drawRideWorld(dt);
+      else
+        view3d.render(ride, {
+          mode, wipeT, dt: live, clock, trail: fx.trail, barrel: fx.barrelGlow,
+          blow: Math.max(0, sim.offshore) * clamp(inputs.windKt / 20, 0, 1),
+        });
       drawRideHud();
       if (mode === 'summary') drawSummary();
     }
@@ -1321,12 +1389,22 @@ import { createMapView } from './mapview.js';
   placeMe();
   clock = parseFloat(params.get('clock') || '0'); // debug: start the swell at a given moment
   if (AUTO && spot) {
-    startRide(spot, parseFloat(params.get('d0') || '5'));
-    // debug: fast-forward the ride so a screenshot lands mid-wave
-    const n = Math.round(parseFloat(params.get('t') || '0') * 60);
-    for (let i = 0; i < n && mode === 'ride'; i++) {
-      stepRideMode(1 / 60);
-      for (const q of fx.trail) q.y += ride.c / 60;
+    // debug: sit on the best peak, stand up on the first wave that will have you, and
+    // fast-forward so a screenshot lands mid-ride
+    me.x = spot.x;
+    me.y = spot.y;
+    let p = null;
+    for (let k = 0; k < 4000; k++, clock += 0.05) {
+      p = S.popUp(sim, me.x, me.y, clock, S.PADDLE_MAX);
+      if (p.ok && p.u > (p.lo + p.hi) / 2) break;
+    }
+    if (p && p.ok) {
+      startRideWorld(p);
+      const n = Math.round(parseFloat(params.get('t') || '0') * 60);
+      for (let i = 0; i < n && mode === 'ride'; i++) {
+        clock += 1 / 60;
+        stepRideMode(1 / 60, clock);
+      }
     }
   }
   if (SURF0 !== null && !AUTO) {

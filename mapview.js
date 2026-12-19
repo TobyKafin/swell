@@ -554,7 +554,7 @@ export function createMapView(canvas) {
     const life = (1 - sstep(1.1, 1.35, brk)) * sstep(0.5, 1.2, h);
     out.x = x; out.y = y; out.dx = dx; out.dy = dy; out.top = top; out.hol = hol;
     out.R = top * (0.2 + 0.3 * hol) * life;          // a crumbler gets a small curl, a hollow wave a big one
-    out.end = sstep(0.7, 1.0, brk) * (1.5 + 2.5 * hol); // how far round, in radians: a hollow one goes right over
+    out.end = sstep(0.86, 1.0, brk) * (1.5 + 2.5 * hol); // only close to the curl, or it roofs over the face people ride on // how far round, in radians: a hollow one goes right over
     out.foam = sstep(1.0, 1.18, brk);
     return out;
   }
@@ -899,16 +899,19 @@ export function createMapView(canvas) {
   inked(rig, 0.03);
   surfer.scale.setScalar(BIG);
   scene.add(surfer);
-  let pose = 0, stroke = 0, face = Math.PI / 2;
+  let pose = 0, stroke = 0, stand = 0, face = Math.PI / 2;
   // x, y in meters. lift = water height there. heading = radians in the map plane.
   // paddling = lying down and stroking, otherwise sitting up and waiting.
   // prone: lying on the board ready to go, whether or not the arms are working
-  function setSurfer(x, y, lift, heading, paddling, t, dt, prone) {
+  // riding: { bank, crouch, wipe } once they are up on their feet. bank leans the board into
+  // a turn, crouch folds them down, wipe (seconds since it went wrong) sends them tumbling.
+  function setSurfer(x, y, lift, heading, paddling, t, dt, prone, riding) {
     pose += ((paddling || prone ? 1 : 0) - pose) * Math.min(1, dt * 5);
+    stand += ((riding ? 1 : 0) - stand) * Math.min(1, dt * 9);
     stroke += ((paddling ? 1 : 0) - stroke) * Math.min(1, dt * 8);
     let d = heading - face;
     d = Math.atan2(Math.sin(d), Math.cos(d));
-    face += d * Math.min(1, dt * 6);
+    face += d * Math.min(1, dt * (riding ? 14 : 6));
     surfer.position.set(x, lift * U.uVex.value + 0.045 * surfer.scale.x, -y);
     if (!free && zoom > 1 && (x !== sx || y !== sy)) {
       sx = x;
@@ -922,18 +925,26 @@ export function createMapView(canvas) {
     dog.rotation.y = Math.atan2(y + dog.position.z, x - dog.position.x);
     tail.rotation.y = 0.5 * Math.sin(t * 9) * (paddling ? 1 : 0.35);
     dhead.rotation.z = 0.06 * Math.sin(t * 0.8);
-    const sit = 1 - pose;
-    rig.rotation.z = 0.16 * sit + 0.03 * Math.sin(t * 1.7);
-    rig.rotation.x = 0.05 * Math.sin(t * 1.3);
-    hips.rotation.z = -1.32 * pose - 0.1 * sit;
+    const up = stand, sit = (1 - pose) * (1 - up), lie = pose * (1 - up);
+    const bank = riding ? riding.bank : 0, crouch = riding ? riding.crouch : 0, wipe = riding ? riding.wipe || 0 : 0;
+    rig.rotation.z = 0.16 * sit + 0.03 * Math.sin(t * 1.7) * (1 - up) + wipe * 5;
+    rig.rotation.x = 0.05 * Math.sin(t * 1.3) * (1 - up) + bank * up + wipe * 7;
+    rig.position.y = -Math.min(1.2, wipe * 1.5);
+    // Standing: side-on to the board, knees bent, one foot forward, arms out for balance.
+    const hipY = 0.12 + up * (0.62 - 0.2 * crouch);
+    hips.position.y = hipY;
+    hips.rotation.z = -1.32 * lie - 0.1 * sit - (0.3 + 0.45 * crouch) * up;
+    hips.rotation.y = 1.05 * up;
     arms.forEach((a, i) => {
       // sitting: hands resting forward on the board. Paddling: alternate strokes.
-      a.rotation.z = 0.5 * sit + pose * (1.5 + 1.2 * stroke * Math.sin(t * 7 + i * Math.PI));
-      a.rotation.x = (i ? 1 : -1) * 0.3 * pose;
+      a.rotation.z = 0.5 * sit + lie * (1.5 + 1.2 * stroke * Math.sin(t * 7 + i * Math.PI)) + up * 0.35;
+      a.rotation.x = (i ? 1 : -1) * (0.3 * lie + 1.15 * up);
     });
     legs.forEach((l, i) => {
-      // sitting: legs hang in the water, straddling the board
-      l.rotation.z = 1.25 * sit;
+      // sitting: legs hang in the water, straddling the board. Standing: straight down, feet apart along the board.
+      l.position.y = hipY;
+      l.position.x = -0.2 + up * (i ? 0.1 : -0.1);
+      l.rotation.z = 1.25 * sit + up * (Math.PI / 2 + (i ? 0.55 : -0.5) * (1 + 0.5 * crouch));
       l.rotation.x = (i ? 1 : -1) * 0.5 * sit;
     });
   }
