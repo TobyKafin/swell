@@ -65,7 +65,7 @@
   SPOTS.mendo = {
     // Two heads reaching well out past the beach, about 200 m apart, with a pocket beach
     // at the back. The whole thing sits close to the back of the map to leave deep water outside.
-    shore: [[-200, 132], [-155, 138], [-128, 204], [-108, 214], [-90, 128], [-66, 64], [0, 40], [66, 64], [90, 128], [108, 214], [128, 204], [155, 138], [200, 132]].map(([x, y]) => ({ x, y, slope: 4 })),
+    shore: [[-200, 132], [-155, 138], [-128, 200], [-108, 208], [-92, 152], [-66, 114], [0, 100], [66, 114], [92, 152], [108, 208], [128, 200], [155, 138], [200, 132]].map(([x, y]) => ({ x, y, slope: 4 })),
     slope: 4, barH: 0, barD: 70, barGap: 150,
     features: [
       { type: 'reef', x: 0, y: 170, r: 32, w: 20, ang: -25, depth: 1.6 }, // inside the mouth, off centre: the wave peels across the cove

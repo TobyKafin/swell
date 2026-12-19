@@ -1002,7 +1002,7 @@ import { createMapView } from './mapview.js';
   // button, or C) is a fly camera, like a first-person game: WASD moves you, two
   // fingers on the trackpad look around. It stays where you leave it.
   // The default: up on the bluff, a little back and off to the right, looking at the surfer.
-  const FACTORY = { tilt: 9, yaw: -13, zoom: 2, follow: true, px: 0, py: 0, ph: 80, flip: false };
+  const FACTORY = { tilt: 11, yaw: -13, zoom: 2.3, follow: true, px: 0, py: 0, ph: 80, flip: false };
   // "Save as default" keeps a view of your own here. Reset goes back to it.
   let CAM0 = Object.assign({}, FACTORY), ownDefault = false;
   try {
