@@ -1226,11 +1226,12 @@ import { createMapView } from './mapview.js';
   // button, or C) is a fly camera, like a first-person game: WASD moves you, two
   // fingers on the trackpad look around. It stays where you leave it.
   // The default: up on the bluff, a little back and off to the right, looking at the surfer.
-  const FACTORY = { tilt: 11, yaw: -13, zoom: 2.3, follow: true, px: 0, py: 0, ph: 80, flip: false };
+  // The view from up on the south bluff at Hare Creek, looking north across the cove. Picked by eye.
+  const FACTORY = { tilt: 18.9, yaw: 20.2, zoom: 2.3, follow: false, px: -69.3, py: -85.7, ph: 65, flip: false };
   // "Save as default" keeps a view of your own here. Reset goes back to it.
   let CAM0 = Object.assign({}, FACTORY), ownDefault = false;
   try {
-    const d = JSON.parse(window.localStorage.getItem('swell.camDefault') || 'null');
+    const d = JSON.parse(window.localStorage.getItem('swell.camDefault2') || 'null');
     if (d && typeof d.tilt === 'number') {
       CAM0 = Object.assign({}, FACTORY, d);
       ownDefault = true;
@@ -1391,7 +1392,7 @@ import { createMapView } from './mapview.js';
     CAM0 = Object.assign({}, cam);
     ownDefault = true;
     try {
-      window.localStorage.setItem('swell.camDefault', JSON.stringify(CAM0));
+      window.localStorage.setItem('swell.camDefault2', JSON.stringify(CAM0));
     } catch (e) { /* fine */ }
     showCam(true);
     say('Saved. The game will open on this view, and Reset returns to it.');
@@ -1401,7 +1402,7 @@ import { createMapView } from './mapview.js';
     CAM0 = Object.assign({}, FACTORY);
     ownDefault = false;
     try {
-      window.localStorage.removeItem('swell.camDefault');
+      window.localStorage.removeItem('swell.camDefault2');
     } catch (e) { /* fine */ }
     Object.assign(cam, CAM0, { flip: cam.flip });
     if (camMode) setCamMode(false);
