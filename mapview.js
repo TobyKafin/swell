@@ -183,13 +183,17 @@ const GROUND_VERT = COMMON + /* glsl */ `
 uniform float uVexLand;
 varying vec2 vW;
 varying vec3 vPos;
-void main() {
-  vW = position.xy;
-  vec2 wc = clamp(vW, vec2(uGrid.x, 0.0), vec2(uGrid.x + uGrid.y, uGrid.z));
+varying vec3 vSmooth; // the lie of the land over several meters, for soft round shading
+float hgt(vec2 w) {
+  vec2 wc = clamp(w, vec2(uGrid.x, 0.0), vec2(uGrid.x + uGrid.y, uGrid.z));
   vec2 tc = vec2((wc.x - uGrid.x) / uGrid.y, wc.y / uGrid.z);
   float h = texture2D(tA, tc).r;
-  vec4 B = texture2D(tB, tc);
-  float y = h < 0.0 ? landEl(vW, h, B.a) * uVexLand : -h;
+  return h < 0.0 ? landEl(w, h, texture2D(tB, tc).a) * uVexLand : -h;
+}
+void main() {
+  vW = position.xy;
+  float y = hgt(vW), e = 5.0;
+  vSmooth = normalize(vec3(-(hgt(vW + vec2(e, 0.0)) - hgt(vW - vec2(e, 0.0))) / (2.0 * e), 1.0, (hgt(vW + vec2(0.0, e)) - hgt(vW - vec2(0.0, e))) / (2.0 * e)));
   vPos = vec3(vW.x, y, -vW.y);
   gl_Position = projectionMatrix * viewMatrix * vec4(vPos, 1.0);
 }`;
@@ -210,13 +214,13 @@ float hgt(vec2 w) {
 }
 void main() {
   vec2 w = position.xy;
-  float y = hgt(w), e = 2.5;
+  float y = hgt(w), e = 4.0;
   vec3 N = normalize(vec3(-(hgt(w + vec2(e, 0.0)) - hgt(w - vec2(e, 0.0))) / (2.0 * e), 1.0, (hgt(w + vec2(0.0, e)) - hgt(w - vec2(0.0, e))) / (2.0 * e)));
   vec3 p = vec3(w.x, y, -w.y);
   vBase = p;
   vec3 V = cameraPosition - p;
   float dist = length(V);
-  float d = clamp(dist * 0.0042, 0.05, 3.0);
+  float d = clamp(dist * 0.0022, 0.04, 1.6);
   float away = smoothstep(0.0, 0.06, -dot(N, V / dist));
   p += y > 1.2 ? N * d * (away * 2.0 - 1.0) : vec3(0.0, -1.0, 0.0);
   vPos = p;
@@ -232,7 +236,7 @@ void main() {
   if (N.y < 0.0) N = -N;
   if (dot(N, cameraPosition - vBase) > 0.0) discard;
   float dist = length(cameraPosition - vPos);
-  vec3 c = mix(vec3(0.17, 0.14, 0.11), vec3(0.93, 0.87, 0.72), 0.42 * smoothstep(50.0, 520.0, dist));
+  vec3 c = mix(vec3(0.27, 0.25, 0.15), vec3(0.93, 0.87, 0.72), 0.5 * smoothstep(50.0, 520.0, dist)); // dark olive, not black
   gl_FragColor = vec4(mix(c, uSky, smoothstep(uFog.x, uFog.y, dist) * 0.9), 1.0);
 }`;
 
@@ -241,6 +245,7 @@ uniform vec2 uFog;
 uniform vec3 uSky, uSun;
 varying vec2 vW;
 varying vec3 vPos;
+varying vec3 vSmooth;
 float cut(float e, float v) { float a = fwidth(v) * 1.7 + 1e-5; return smoothstep(e - a, e + a, v); }
 // 1 on a contour line of v at e, about px pixels wide
 float inkLine(float e, float v, float px) { return 1.0 - smoothstep(0.0, 1.0, abs(v - e) / (fwidth(v) * px + 1e-5)); }
@@ -283,7 +288,7 @@ void main() {
   // the top: gold prairie, green patches, dark scrub
   vec3 veg = mix(vec3(0.86, 0.72, 0.34), vec3(0.52, 0.62, 0.30), cut(0.5, fbm(w * 0.035 + 1.7)));
   veg = mix(veg, vec3(0.16, 0.30, 0.20), cut(0.56, fbm(w * 0.02 + 30.0)));
-  veg *= mix(0.84, 1.0, cut(0.42, dot(N, uSun))); // hills get a shadow side
+  veg *= mix(0.86, 1.0, smoothstep(0.30, 0.50, dot(normalize(vSmooth), uSun))); // hills get a soft shadow side
   // Hollows are darker and crowns lighter, in steps, so the top of one hill
   // stands out against the flank of the hill behind it.
   float hillH = el - (-h + max(0.0, -w.y) * 0.03) - tall;
@@ -307,20 +312,22 @@ void main() {
 }`;
 
 // Grid lines: fine inside the simulated area, stretching out fast beyond it.
-function axis(lo, hi, step, extLo, extHi) {
+// capLo / capHi hold the step down for the first 500 m on that side: hills need a fine
+// mesh or they come out as shards. The open sea does not.
+function axis(lo, hi, step, extLo, extHi, capLo = Infinity, capHi = Infinity) {
   const a = [];
   for (let v = lo; v <= hi + 1e-6; v += step) a.push(v);
   let s = step * 2, v = lo;
   while (v > extLo) {
     v = Math.max(extLo, v - s);
-    s *= 1.22;
+    s = Math.min(s * 1.22, lo - v < 500 ? capLo : Infinity);
     a.unshift(v);
   }
   s = step * 2;
   v = hi;
   while (v < extHi) {
     v = Math.min(extHi, v + s);
-    s *= 1.22;
+    s = Math.min(s * 1.22, v - hi < 500 ? capHi : Infinity);
     a.push(v);
   }
   return a;
@@ -351,7 +358,7 @@ export function createMapView(canvas) {
     uSky: { value: new THREE.Color() }, uSun: { value: new THREE.Vector3(-0.5, 0.78, 0.38).normalize() },
   };
 
-  const xs = axis(X0, X0 + LX, 1.25, -2600, 2600), ys = axis(0, LY, 1.25, -420, 5200);
+  const xs = axis(X0, X0 + LX, 1.25, -2600, 2600, 6, 6), ys = axis(0, LY, 1.25, -420, 5200, 4);
   const nx = xs.length, ny = ys.length;
   const pos = new Float32Array(nx * ny * 3);
   for (let j = 0; j < ny; j++)
@@ -420,19 +427,22 @@ export function createMapView(canvas) {
   // as it climbs, bare limbs, and one dense wedge of foliage swept out behind: flat
   // underneath, lumpy on top, thick at the trunk and thinning to a ragged tip.
   const lump = (x, y, z, sx, sy, sz, k) => {
-    const g = new THREE.IcosahedronGeometry(1, 2), p = g.attributes.position;
+    const g = new THREE.IcosahedronGeometry(1, 3), p = g.attributes.position, nrm = g.attributes.normal;
     for (let i = 0; i < p.count; i++) {
       const a = p.getX(i), b = p.getY(i), c = p.getZ(i);
-      const r = 1 + 0.2 * Math.sin(a * 5.1 + k) * Math.sin(c * 4.3 + k * 2) + 0.14 * Math.sin(b * 7 + a * 3 + k * 3);
-      p.setXYZ(i, a * r * sx + x, (b < 0 ? b * 0.3 : b * r) * sy + y + c * sz * 0.16, c * r * sz + z); // rises a little downwind
+      const r = 1 + 0.11 * Math.sin(a * 3.1 + k) * Math.sin(c * 2.7 + k * 2) + 0.07 * Math.sin(b * 4 + a * 2 + k * 3);
+      const fb = b < 0 ? b * 0.45 : b * r; // flatter underneath, but still a curve
+      p.setXYZ(i, a * r * sx + x, fb * sy + y + c * sz * 0.16, c * r * sz + z); // rises a little downwind
+      // the normal of the squashed ball it started as: every corner shares it, so it shades round
+      const n = new THREE.Vector3(a / sx, (b < 0 ? b / 0.45 : b) / sy, c / sz).normalize();
+      nrm.setXYZ(i, n.x, n.y, n.z);
     }
-    g.computeVertexNormals();
     return tint(g, 0.10, 0.21, 0.13);
   };
   const UP = new THREE.Vector3(0, 1, 0);
   const limb = (a, b, r0, r1) => {
     const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), len = d.length();
-    const g = new THREE.CylinderGeometry(r1, r0, len, 6).translate(0, len / 2, 0);
+    const g = new THREE.CylinderGeometry(r1, r0, len, 10).translate(0, len / 2, 0);
     g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, d.normalize()));
     return tint(g.translate(a[0], a[1], a[2]), 0.30, 0.25, 0.22);
   };
@@ -485,7 +495,7 @@ export function createMapView(canvas) {
         }`,
       fragmentShader: `uniform vec3 uSky, uSun; uniform vec2 uFog; varying vec3 vC; varying vec3 vP; varying vec3 vN;
         void main() {
-          vec3 c = ${hull ? 'vec3(0.10, 0.08, 0.07)' : 'vC * mix(0.95, 1.8, smoothstep(0.30, 0.36, dot(normalize(vN), uSun) * 0.45 + normalize(vN).y * 0.55))'};
+          vec3 c = ${hull ? 'vec3(0.10, 0.08, 0.07)' : 'vC * mix(0.95, 1.8, smoothstep(0.24, 0.42, dot(normalize(vN), uSun) * 0.45 + normalize(vN).y * 0.55))'};
           float d = length(cameraPosition - vP);
           c = mix(c, vec3(0.93, 0.87, 0.72), 0.42 * smoothstep(50.0, 520.0, d));
           gl_FragColor = vec4(mix(c, uSky, smoothstep(uFog.x, uFog.y, d) * 0.9), 1.0);
