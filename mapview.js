@@ -23,6 +23,8 @@ const TALL = 1.6; // by this zoom they are back to life size. In between: a litt
 const COMMON = /* glsl */ `
 uniform sampler2D tA; // depth, travel time, wave height, break multiplier
 uniform sampler2D tB; // second swell travel time, its height, reef, rocks
+uniform sampler2D tC; // a river's current, x and y, in m/s
+uniform float uFlow;  // 1 when there is one
 uniform vec3 uGrid;   // x0, width, height of the simulated area
 uniform vec2 uOut1, uOut2; // travel time gained per meter past the map edge, in deep water
 uniform vec3 uCell;        // one cell in texture units (x, y), and in meters
@@ -279,6 +281,20 @@ void main() {
   bl *= step(0.5, fract((w.x + w.y) * 0.1)) * step(0.4, q.h) * uLine;
   col = mix(col, vec3(1.0, 0.86, 0.42), bl * 0.7);
 
+  // A river's current: the water it carries is greener and cloudier, and streaks of foam and
+  // silt slide down it the way it runs.
+  if (uFlow > 0.5) {
+    vec2 tcc = vec2((vW.x - uGrid.x) / uGrid.y, vW.y / uGrid.z);
+    vec2 cu = texture2D(tC, tcc).xy;
+    float sp = length(cu);
+    if (sp > 0.04 && tcc.x > 0.0 && tcc.x < 1.0 && tcc.y > 0.0 && tcc.y < 1.0) {
+      vec2 d = cu / sp;
+      float k = min(1.0, sp * 1.3) * (1.0 - q.broken);
+      col = mix(col, vec3(0.30, 0.52, 0.44), k * 0.45);
+      float st = fbm(vec2(dot(vW, vec2(-d.y, d.x)) * 0.55, dot(vW, d) * 0.06 - uTime * 0.11));
+      col = mix(col, vec3(0.80, 0.93, 0.86), cut(0.6, st) * k * 0.55);
+    }
+  }
   // the wash on the sand: white, breathing in and out with the waves
   float sw = 0.16 + 0.09 * sin(q.ph);
   col = mix(col, vec3(1.0, 0.99, 0.95), 1.0 - cut(sw, q.h));
@@ -528,9 +544,10 @@ export function createMapView(canvas) {
     t.needsUpdate = true;
     return t;
   };
-  const tA = mk(dataA), tB = mk(dataB);
+  const dataC = new Float32Array(NX * NY * 4);
+  const tA = mk(dataA), tB = mk(dataB), tC = mk(dataC);
   const U = {
-    tA: { value: tA }, tB: { value: tB }, uGrid: { value: new THREE.Vector3(X0, LX, LY) },
+    tA: { value: tA }, tB: { value: tB }, tC: { value: tC }, uFlow: { value: 0 }, uGrid: { value: new THREE.Vector3(X0, LX, LY) },
     uOut1: { value: new THREE.Vector2() }, uOut2: { value: new THREE.Vector2() }, uCell: { value: new THREE.Vector3(1 / NX, 1 / NY, S.GRID.DX) },
     uTime: { value: 0 }, uW1: { value: 1 }, uW2: { value: 1 }, uHas2: { value: 0 }, uGrp: { value: 0 }, uN1: { value: 8 },
     uWind: { value: 0 }, uChop: { value: 0 }, uLine: { value: 1 }, uCutaway: { value: new THREE.Vector4(0, 0, 0, 0) }, uRide: { value: 0 }, uTube: { value: 0 }, uRideE: { value: new THREE.Vector2(1, 0) }, uWindDir: { value: new THREE.Vector2(0, 1) },
@@ -1270,7 +1287,12 @@ export function createMapView(canvas) {
       dataB[k * 4 + 2] = sim.reef[k];
       dataB[k * 4 + 3] = sim.rock[k];
     }
-    tA.needsUpdate = tB.needsUpdate = true;
+    U.uFlow.value = sim.cur ? 1 : 0;
+    for (let k = 0; k < NX * NY; k++) {
+      dataC[k * 4] = sim.cur ? sim.cur.u[k] : 0;
+      dataC[k * 4 + 1] = sim.cur ? sim.cur.v[k] : 0;
+    }
+    tA.needsUpdate = tB.needsUpdate = tC.needsUpdate = true;
     // Trees only care where the land and the rocks are. Planting means asking the chip and
     // waiting for its answer, so it is not done again for a change of swell, wind or tide.
     let land = 7;

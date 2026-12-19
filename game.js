@@ -338,6 +338,11 @@ import { createMapView } from './mapview.js';
       vx += me.px;
       vy += me.py;
     }
+    // a river's current carries you whether you paddle or not
+    const [cu, cv] = S.currentAt(sim, me.x, me.y);
+    me.cur = Math.hypot(cu, cv);
+    vx += cu;
+    vy += cv;
     const nx = clamp(me.x + vx * dt, GRID.X0 + 6, GRID.X0 + GRID.LX - 6), ny = clamp(me.y + vy * dt, 4, GRID.LY - 8);
     if (S.sample(sim.h, nx, ny) > 0.45) {
       me.x = nx;
@@ -875,6 +880,7 @@ import { createMapView } from './mapview.js';
     const state = next.steep > 1.06 ? ['already whitewater', '#ff9d8a'] : next.steep < 0.72 ? ['too soft here', '#b9d5d9'] : ['takeoff zone', '#8ff0b2'];
     hudText('Next: ' + next.ft.toFixed(1) + ' ft in ' + next.eta.toFixed(0) + ' s', bx + 8, by + 17, 12, '#ffffff', 'left', true);
     hudText(state[0], bx + 8, by + 33, 12, state[1], 'left');
+    if (me.cur > 0.15) hudText('river current ' + (me.cur * 1.94).toFixed(1) + ' kt, running out', 16, 66, 13, '#9fe3d0', 'left', true);
     for (let k = 0; k < f.waves.length; k++) {
       const wv = f.waves[k];
       const bh = clamp(wv.ft * 2.2, 2, 20);

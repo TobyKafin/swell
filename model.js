@@ -87,21 +87,24 @@
       [[88, 150, 9, 6, 20, 2.5], [72, 128, 7, 5, -10, 2], [104, 196, 8, 5, 40, 3], [-150, 112, 8, 6, 10, 2.5], [-165, 172, 9, 6, -20, 3], [-30, 118, 3, 2, 0, 0.6]]
         .map(([x, y, r, w, ang, hgt]) => ({ type: 'rocks', x, y, r, w, ang, hgt }))),
   };
-  // Big River Beach, Mendocino, drawn from maps and descriptions at about 60% scale, sea (west)
+  // Big River Beach, Mendocino, laid out from a satellite picture at about half scale, sea (west)
   // up the grid and +x north. Mendocino Bay: the long Mendocino Headlands on the north side keep
-  // the northwest wind and a good part of the swell off it, a shorter rocky head on the south. A
-  // broad flat sand beach at the back, and Big River coming out along its south end, under the
-  // high Highway 1 bridge that stands over the back of the beach. Sand bottom. The wave is a soft
-  // river-mouth peak where the swell meets the bar the river builds: mostly a long easy left
-  // from the south side across the mouth, with a shorter right off the bar, best on a small clean west
-  // swell at a high tide. Guides rate it easy and none too good, and so does this.
+  // the northwest wind and a good part of the swell off it; the south shore is a cliff running
+  // away to the south. Between them the river has built a broad sand flat that runs back level
+  // to the high Highway 1 bridge. Big River comes in under the south end of the bridge and runs
+  // along the foot of the south cliff to the sea. Sand bottom. The wave is a soft peak on the
+  // bar off the river mouth, a left and a right, best small and clean. The river's current runs
+  // out through the lineup: slack near the top of the tide, strong as it drops, and the harder it
+  // runs the steeper it stands the waves up. The bar's shape was found by search.
   SPOTS.bigriver = {
-    shore: [[-200, 185], [-170, 180], [-140, 165], [-122, 120], [-112, 70], [-104, 22], [-96, 8], [-70, 8], [-60, 30], [-40, 52], [0, 60], [45, 66], [85, 74], [112, 100], [128, 150], [146, 205], [172, 240], [200, 250]].map(([x, y]) => ({ x, y, slope: 2.8 })),
-    slope: 2.8, barH: 0.5, barD: 75, barGap: 170,
-    bridge: { y: 26, x0: -150, x1: -20, h: 13 },
-    home: { x: -85, y: 175, r: 55 },
-    features: [{ type: 'bar', x: -15, y: 130, r: 45, w: 30, ang: -15, depth: 1.5 }].concat( // the river's bar, fanned out off the mouth. Its shape was found by searching for a peak with both a left and a right
-      [[150, 262, 10, 7, 20, 6], [122, 232, 7, 5, -10, 4], [176, 272, 8, 6, 30, 5], [104, 150, 5, 4, 10, 2], [-150, 205, 9, 6, -20, 5], [-152, 168, 7, 5, 30, 3.5], [-172, 215, 8, 6, 10, 4], [-118, 132, 5, 4, 0, 2]]
+    shore: [[-200, 150], [-160, 142], [-125, 134], [-98, 126], [-88, 104], [-66, 100], [-52, 112], [-20, 118], [20, 116], [50, 110], [70, 112], [86, 140], [98, 180], [112, 222], [132, 258], [160, 282], [200, 292]].map(([x, y]) => ({ x, y, slope: 2.8 })),
+    slope: 2.8, barH: 0.4, barD: 60, barGap: 170,
+    flat: { x0: -92, x1: 74 }, // the sand flat the river has built, running back level to the bridge
+    river: { pts: [[-58, -12, 17, 2.4], [-62, 22, 16, 2.2], [-56, 58, 14, 1.9], [-70, 88, 13, 1.7], [-78, 112, 14, 1.6], [-84, 140, 16, 1.6]], flow: 0.9 },
+    bridge: { y: 16, x0: -112, x1: 40, h: 13 },
+    home: { x: -35, y: 210, r: 45 },
+    features: [{ type: 'bar', x: -40, y: 190, r: 65, w: 45, ang: 15, depth: 1.2 }].concat( // the river's bar, fanned out off the mouth
+      [[150, 300, 10, 7, 20, 6], [118, 262, 7, 5, -10, 4], [92, 196, 6, 4, 10, 2.5], [84, 160, 5, 4, 30, 2], [-150, 172, 9, 6, -20, 5], [-176, 186, 8, 6, 10, 4], [-122, 152, 5, 4, 0, 2]]
         .map(([x, y, r, w, ang, hgt]) => ({ type: 'rocks', x, y, r, w, ang, hgt }))),
   };
   const CALM = { swell2Ft: 0, period2: 8, dir2Deg: -25, group: 0.7 };
@@ -113,7 +116,7 @@
     victory: Object.assign({}, SPOTS.beach, CALM, { swellFt: 9, period: 9, dirDeg: 0, windKt: 28, windDeg: 180, tide: 0, swell2Ft: 4, period2: 7, dir2Deg: 30 }),
     big: Object.assign({}, SPOTS.point, CALM, { swellFt: 10, period: 18, dirDeg: 20, windKt: 6, windDeg: 0, tide: -0.2 }),
     arena: Object.assign({}, SPOTS.arena, CALM, { swellFt: 5, period: 15, dirDeg: -18, windKt: 5, windDeg: 0, tide: 0, fog: 0.3 }),
-    bigriver: Object.assign({}, SPOTS.bigriver, CALM, { swellFt: 3, period: 12, dirDeg: 6, windKt: 6, windDeg: 0, tide: 0.5, fog: 0.5 }),
+    bigriver: Object.assign({}, SPOTS.bigriver, CALM, { swellFt: 3, period: 12, dirDeg: 10, windKt: 6, windDeg: 0, tide: 0.5, fog: 0.5 }),
     cove: Object.assign({}, SPOTS.cove, CALM, { swellFt: 4, period: 12, dirDeg: -12, windKt: 5, windDeg: 0, tide: 0.2 }),
   };
 
@@ -144,6 +147,48 @@
     return sh[i].slope * (1 - u) + sh[i + 1].slope * u;
   }
 
+  // A river: `inputs.river = { pts: [[x, y, halfWidth, depth], ...], flow }`, listed from inland
+  // to the sea, flow in m/s at mid tide. riverAt finds the nearest bit of it to a point: how far
+  // off the centre line (dr), the half width and depth there, which way the water runs (tx, ty),
+  // and how far past the last point (out, in meters; 0 while still beside the river).
+  function riverAt(rv, x, y) {
+    const p = rv.pts;
+    let best = null;
+    for (let i = 0; i < p.length - 1; i++) {
+      const ax = p[i][0], ay = p[i][1], bx = p[i + 1][0] - ax, by = p[i + 1][1] - ay, L = Math.hypot(bx, by) || 1;
+      let t = ((x - ax) * bx + (y - ay) * by) / (L * L);
+      const last = i === p.length - 2;
+      t = Math.max(0, last ? t : Math.min(1, t));
+      const tc = Math.min(1, t), qx = ax + bx * t, qy = ay + by * t, dr = Math.hypot(x - qx, y - qy);
+      if (!best || dr < best.dr) best = { dr, hw: p[i][2] + (p[i + 1][2] - p[i][2]) * tc, depth: p[i][3] + (p[i + 1][3] - p[i][3]) * tc, tx: bx / L, ty: by / L, out: Math.max(0, t - 1) * L };
+    }
+    return best;
+  }
+  // The river's current, as two grids of meters per second. In the river it runs down the
+  // channel, fastest in the middle. Past the mouth it is a jet that spreads and dies over a
+  // hundred meters or so. It runs harder as the tide drops and goes nearly slack at the top of
+  // the tide, as river mouths do. Shaped by hand from the river's line, not solved.
+  function buildCurrent(inp, h) {
+    const rv = inp.river;
+    if (!rv || !rv.pts || rv.pts.length < 2) return null;
+    const { NX, NY, DX, X0 } = GRID, u = new Float32Array(NX * NY), v = new Float32Array(NX * NY);
+    const sp = (rv.flow === undefined ? 0.9 : rv.flow) * clamp(1 - 0.7 * inp.tide, 0.25, 1.8);
+    for (let j = 0; j < NY; j++)
+      for (let i = 0; i < NX; i++) {
+        const k = j * NX + i;
+        if (h[k] <= 0.05) continue;
+        const q = riverAt(rv, X0 + (i + 0.5) * DX, (j + 0.5) * DX);
+        const wide = q.hw + 0.4 * q.out, a = q.dr / wide;
+        if (a > 2.2) continue;
+        const s = sp * Math.exp(-1.4 * a * a) * (q.hw / wide) * Math.exp(-q.out / 110);
+        u[k] = q.tx * s;
+        v[k] = q.ty * s;
+      }
+    return { u, v, speed: sp };
+  }
+  function currentAt(sim, x, y) {
+    return sim.cur ? [sample(sim.cur.u, x, y), sample(sim.cur.v, x, y)] : [0, 0];
+  }
   function buildDepth(inp) {
     const { NX, NY, DX, X0 } = GRID;
     const h = new Float32Array(NX * NY), reef = new Float32Array(NX * NY), rock = new Float32Array(NX * NY);
@@ -199,7 +244,23 @@
             hh -= inp.barH * Math.exp(-q * q) * (0.5 + 0.5 * Math.cos((2 * Math.PI * x) / inp.barGap + 0.8));
             hh = Math.max(hh, Math.min(0.4, slope * d));
           }
-        } else hh = Math.max(-5, 0.07 * d);
+        } else {
+          hh = Math.max(-5, 0.07 * d);
+          // A sand flat: between flat.x0 and flat.x1 the beach runs back level instead of
+          // climbing into a bluff after twenty meters. River mouths have them.
+          if (inp.flat) {
+            const fw = sstep(inp.flat.x0 - 14, inp.flat.x0 + 4, x) * (1 - sstep(inp.flat.x1 - 4, inp.flat.x1 + 14, x));
+            hh += (Math.max(-0.5, 0.03 * d) - hh) * fw; // kept under where the rubble at a cliff's foot begins
+          }
+        }
+        if (inp.river && inp.river.pts && inp.river.pts.length > 1) {
+          const q = riverAt(inp.river, x, y);
+          if (q.out <= 0 || hh > 0) {
+            const a = q.dr / q.hw, fade = Math.exp(-q.out / 60); // past the mouth the channel shoals away
+            if (a < 1) hh = Math.max(hh, q.depth * (1 - a * a) * fade + (q.out > 0 ? 0 : 0.06));
+            else if (hh < 0 && q.out <= 0) hh = Math.max(hh, -0.25 - 0.13 * (q.dr - q.hw)); // a sloping bank
+          }
+        }
         for (const f of feats) {
           const fx = x - f.x, fy = y - f.y;
           const u = (fx * f.ca + fy * f.sa) / f.r, v = (-fx * f.sa + fy * f.ca) / f.w;
@@ -236,7 +297,7 @@
   //   dx, dy   unit direction of travel
   //   Hs  wave height if nothing ever broke (shoaling and refraction only)
   //   M   primary swell only: the smallest set multiplier that is whitewater here
-  function solveSwell(h, period, heightFt, dirDeg, wantM) {
+  function solveSwell(h, period, heightFt, dirDeg, wantM, cur) {
     const { NX, NY, DX, X0 } = GRID;
     const N = NX * NY;
     const w = (2 * Math.PI) / period;
@@ -369,7 +430,14 @@
           if (M) M[k] = 0;
           continue;
         }
-        const H = Math.sqrt(Math.max(0, Gr[i]) / (cg[k] * Math.max(0.3, -dy[k])));
+        let H = Math.sqrt(Math.max(0, Gr[i]) / (cg[k] * Math.max(0.3, -dy[k])));
+        // A current running out against the swell bunches the waves up: shorter, steeper, and
+        // breaking sooner. That is why a river mouth gets peaky on a dropping tide. Done here as
+        // a local steepening, by how fast the water runs against the wave for the wave's speed.
+        if (cur) {
+          const against = -(cur.u[k] * dx[k] + cur.v[k] * dy[k]);
+          if (against > 0) H *= Math.min(1.45, 1 / Math.sqrt(Math.max(0.45, 1 - (2 * against) / Math.max(cg[k], 1.5))));
+        }
         Hs[k] = H;
         HsShow[k] = Math.min(H, GAM * hh * 1.25);
         if (M) {
@@ -411,13 +479,14 @@
 
   function buildSim(inp) {
     const { h, reef, rock } = buildDepth(inp);
-    const sw1 = solveSwell(h, inp.period, inp.swellFt, inp.dirDeg, true);
-    const sw2 = inp.swell2Ft > 0.05 ? solveSwell(h, inp.period2, inp.swell2Ft, inp.dir2Deg, false) : null;
+    const cur = buildCurrent(inp, h);
+    const sw1 = solveSwell(h, inp.period, inp.swellFt, inp.dirDeg, true, cur);
+    const sw2 = inp.swell2Ft > 0.05 ? solveSwell(h, inp.period2, inp.swell2Ft, inp.dir2Deg, false, cur) : null;
     const offshore = Math.cos((inp.windDeg * Math.PI) / 180); // 1 offshore, -1 onshore
     const wn = clamp(inp.windKt / 30, 0, 1);
     const chop = clamp(wn * (0.12 + (0.88 * (1 - offshore)) / 2) + (sw2 ? 0.04 * inp.swell2Ft : 0), 0, 1);
     return {
-      inp, h, reef, rock, sw1, sw2, M: sw1.M, offshore, chop,
+      inp, h, reef, rock, cur, sw1, sw2, M: sw1.M, offshore, chop,
       windName: windName(inp.windKt, inp.windDeg),
       grp: inp.group, N1: 5 + inp.period * 0.25, // waves per set cycle
     };
@@ -1003,6 +1072,6 @@
 
   return {
     G, FT, GAM, GRID, SPOTS, PRESETS, FEATURE_DEFAULTS, clamp, sizeName, windName, shoreY, shoreSlope, buildSim, sample, setMult, waveAt,
-    rideCondAt, hollowOf, crestBrk, lipTurn, bestSpot, trialRides, sitSpot, autopilot, report, faceLen, slopeAt, createRide, stepRide, popUp, PADDLE_MAX, createRideWorld, stepRideWorld, crestSnap,
+    currentAt, riverAt, rideCondAt, hollowOf, crestBrk, lipTurn, bestSpot, trialRides, sitSpot, autopilot, report, faceLen, slopeAt, createRide, stepRide, popUp, PADDLE_MAX, createRideWorld, stepRideWorld, crestSnap,
   };
 });
