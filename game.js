@@ -89,7 +89,7 @@ import { createMapView } from './mapview.js';
     if (spot) {
       $('rFace').textContent = spot.faceFt.toFixed(1) + ' ft, ' + rep.sizeName;
       $('rBreaker').textContent = spot.breaker + (spot.hollow > 0.6 ? ', hollow' : spot.hollow < 0.2 ? ', soft' : '') + ' in ' + spot.h.toFixed(1) + ' m of water';
-      $('rPeel').textContent = rep.peelName + ', ' + (spot.peelSign > 0 ? 'rights' : 'lefts') + ' (' + spot.alphaDeg.toFixed(0) + '° peel, ' + Math.round(spot.len) + ' m)';
+      $('rPeel').textContent = rep.peelName + ', ' + (spot.peelSign > 0 ? 'rights' : 'lefts') + ' (' + spot.alphaDeg.toFixed(0) + '° peel, ' + (spot.ride && spot.ride.n ? Math.round(spot.ride.dist) + ' m rides)' : Math.round(spot.len) + ' m)');
     } else {
       $('rFace').textContent = 'nothing breaking';
       $('rBreaker').textContent = '';

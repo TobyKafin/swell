@@ -445,17 +445,22 @@
     if (trace) {
       // walk the break line in the direction the wave peels
       const level = sample(sim.M, x, y);
-      let px = x, py = y, steps = 0, sum = 0, sum2 = 0, cnt = 0;
+      let px = x, py = y, steps = 0, sum = 0, sum2 = 0, cnt = 0, far = 0, stall = 0;
+      let lx = ex * peelSign, ly = ey * peelSign; // the way the last step went
       const { X0, LX, LY } = GRID;
       for (; steps < 110; steps++) {
         const g = grad(px, py);
         const gn = Math.hypot(g[0], g[1]);
         if (gn < 1e-5) break;
         let tx = -g[1] / gn, ty = g[0] / gn;
-        if ((tx * ex + ty * ey) * peelSign < 0) {
+        // Keep going the way you were going. Round a bar the break line is a closed loop, and
+        // judging each step against the first crest sends the walker back and forth for ever.
+        if (tx * lx + ty * ly < 0) {
           tx = -tx;
           ty = -ty;
         }
+        lx = tx;
+        ly = ty;
         px += tx * 4;
         py += ty * 4;
         const err = clamp((sample(sim.M, px, py) - level) / gn, -3, 3); // pull back onto the line
@@ -468,8 +473,14 @@
           sum2 += c * c;
           cnt++;
         }
+        // the length of the wave is how far from the peak the line gets, not how long it wanders
+        const d = Math.hypot(px - x, py - y);
+        if (d > far + 1) {
+          far = d;
+          stall = 0;
+        } else if (++stall > 6) break;
       }
-      len = clamp(steps * 4, 30, 420);
+      len = clamp(Math.round(far), 10, 420);
       if (cnt > 2) {
         const mean = sum / cnt;
         peelRatio = 0.4 * clamp(here.cot, 0.4, 3.6) + 0.6 * mean;
@@ -493,7 +504,7 @@
   // traced before one is picked.
   function spotScore(c, traced) {
     const size = Math.pow(clamp((c.faceFt - 1) / 4, 0.02, 1), 0.7);
-    return size * shapeScore(c.peelRatio) * (0.7 + 0.3 * c.hollow) * (traced ? clamp(c.len / 120, 0.35, 1) : 1);
+    return size * shapeScore(c.peelRatio) * (0.7 + 0.3 * c.hollow) * (traced ? clamp(c.len / 120, 0.35, 1) : 1) * (c.ride ? clamp(c.ride.secs / 14, 0.25, 1) : 1);
   }
   function bestSpot(sim) {
     const { NX, NY, DX, X0 } = GRID;
@@ -508,9 +519,13 @@
         cands.push([spotScore(rideCondAt(sim, x, y, m, false), false), x, y]);
       }
     cands.sort((p, q) => q[0] - p[0]);
+    // The promising ones are then surfed. A spot is only as good as the ride it gives: stand up
+    // there on the next two waves that will have you and see how long the autopilot lasts.
+    const short = cands.slice(0, 24).map((c) => rideCondAt(sim, c[1], c[2], m, true));
+    short.sort((p, q) => spotScore(q, true) - spotScore(p, true));
     let best = null, bestScore = -1;
-    for (const c of cands.slice(0, 24)) {
-      const full = rideCondAt(sim, c[1], c[2], m, true);
+    for (const full of short.slice(0, 6)) {
+      full.ride = trialRides(sim, full.x, full.y, 2, 1 / 30);
       const sc = spotScore(full, true);
       if (sc > bestScore) {
         bestScore = sc;
@@ -518,6 +533,39 @@
       }
     }
     return best;
+  }
+  // What a competent surfer does: hold a line a set way up the face, and slow down when too
+  // far out in front of the curl.
+  function autopilot(r, target) {
+    const Y = faceLen(r, r.s), u = r.y / Y, vy = r.c + r.q * Math.sin(r.th), want = (target - u) * Y * 2.5;
+    return { up: vy < want - 0.2, down: vy > want + 0.2, stall: !!r.world && r.curl > 14 };
+  }
+  // Ride the real wave from (x, y) on the next few waves that allow a pop-up. Returns averages.
+  function trialRides(sim, x, y, waves, dt, from) {
+    const out = {}, per = sim.inp.period, t0 = from === undefined ? 30 : from, end = t0 + per * 40;
+    let tt = t0, n = 0, secs = 0, dist = 0, tube = 0, bad = false;
+    for (let w = 1; w <= waves; w++) {
+      let p = null;
+      for (; tt < end; tt += 0.05) {
+        p = popUp(sim, x, y, tt, PADDLE_MAX);
+        if (p.ok && p.u > (p.lo + p.hi) / 2) break;
+      }
+      if (!p || !p.ok) break;
+      let a = w;
+      const rand = () => (a = (a * 1664525 + 1013904223) >>> 0) / 4294967296;
+      const r = createRideWorld(sim, p.n, x, y, tt, rand, p.u);
+      for (let t = tt; !r.over && r.t < 120; t += dt) {
+        stepRideWorld(r, dt, autopilot(r, 0.6), rand, t);
+        if (r.inBarrel) tube += dt;
+      }
+      if (!Number.isFinite(r.q) || !Number.isFinite(r.wx) || !Number.isFinite(r.wy)) bad = true;
+      out[r.over || 'timeout'] = (out[r.over || 'timeout'] || 0) + 1;
+      secs += r.t;
+      dist += r.dist;
+      n++;
+      tt += per * 0.6; // on to the next wave
+    }
+    return { n, secs: n ? secs / n : 0, dist: n ? dist / n : 0, tube: n ? tube / n : 0, out, bad };
   }
 
   function report(sim, spot) {
@@ -527,6 +575,7 @@
     const peelName = pr < 0.8 ? 'slow and fat' : pr < 1.35 ? 'peeling nicely' : pr < 1.7 ? 'fast and racy' : 'closing out';
     const size = clamp((spot.faceFt - 1) / 4, 0, 1);
     let rating = 5 * Math.pow(size, 0.7) * (0.25 + 0.35 * spot.clean + 0.4 * shapeScore(pr));
+    if (spot.ride) rating *= 0.55 + 0.45 * clamp(spot.ride.secs / 12, 0, 1); // stars are for rides, not for looks
     rating = Math.round(rating * 2) / 2;
     let verdict;
     if (spot.chop > 0.6) verdict = 'The wind is blowing from the sea and has ruined everything. It does that.';
@@ -843,6 +892,6 @@
 
   return {
     G, FT, GAM, GRID, SPOTS, PRESETS, FEATURE_DEFAULTS, clamp, sizeName, windName, shoreY, shoreSlope, buildSim, sample, setMult, waveAt,
-    rideCondAt, bestSpot, report, faceLen, slopeAt, createRide, stepRide, popUp, PADDLE_MAX, createRideWorld, stepRideWorld, crestSnap,
+    rideCondAt, bestSpot, trialRides, autopilot, report, faceLen, slopeAt, createRide, stepRide, popUp, PADDLE_MAX, createRideWorld, stepRideWorld, crestSnap,
   };
 });

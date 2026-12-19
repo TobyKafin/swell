@@ -24,6 +24,8 @@ function run(cond, pilot, seed) {
 }
 
 let failed = false;
+// seconds an autopilot ride at the best peak should last, on the real wave
+const WANT = { mendo: [10, 90], glassy: [8, 90], reef: [5, 90], cove: [6, 90], victory: [0, 6] };
 for (const [name, inp] of Object.entries(S.PRESETS)) {
   const t0 = Date.now();
   const sim = S.buildSim(inp);
@@ -36,7 +38,7 @@ for (const [name, inp] of Object.entries(S.PRESETS)) {
   const rep = S.report(sim, c);
   console.log(
     `${name.padEnd(8)} sim ${ms}ms  best peak (${c.x.toFixed(0)}, ${c.y.toFixed(0)}) depth ${c.h.toFixed(1)}m  face ${c.faceFt.toFixed(1)}ft ${c.breaker} ` +
-      `hollow ${c.hollow.toFixed(2)} chop ${c.chop.toFixed(2)} peel ${c.peelRatio.toFixed(2)}c ${c.peelSign > 0 ? 'right' : 'left'} len ${c.len}m  rating ${rep.rating}`
+      `hollow ${c.hollow.toFixed(2)} chop ${c.chop.toFixed(2)} peel ${c.peelRatio.toFixed(2)}c ${c.peelSign > 0 ? 'right' : 'left'} line ${c.len}m  rating ${rep.rating}`
   );
   for (const [label, pilot] of [
     ['high line', (r) => autopilot(r, 0.7)],
@@ -54,32 +56,17 @@ for (const [name, inp] of Object.entries(S.PRESETS)) {
     console.log(`   ${label.padEnd(10)} ${JSON.stringify(outcomes)} avg ${(pct * 100).toFixed(0)}% of wave`);
   }
   // The same, on the real wave: stand up at the best peak on each of the next twelve waves
-  // that will have you, and ride what the cove actually does with it.
+  // that will have you, and ride what the cove actually does with it. This is the one that
+  // counts: the breaks that are meant to be good must give a real ride, and the storm must not.
   {
-    const outcomes = {};
-    let dist = 0, secs = 0, rides = 0, tt = 30;
-    for (let seed = 1; seed <= 12 && tt < 30 + sim.inp.period * 60; seed++) {
-      let p = null;
-      for (; tt < 30 + sim.inp.period * 60; tt += 0.05) {
-        p = S.popUp(sim, c.x, c.y, tt, S.PADDLE_MAX);
-        if (p.ok && p.u > (p.lo + p.hi) / 2) break;
-      }
-      if (!p || !p.ok) break;
-      const rand = seeded(seed), r = S.createRideWorld(sim, p.n, c.x, c.y, tt, rand, p.u);
-      let t = tt;
-      while (!r.over && r.t < 180) {
-        // like anyone who can surf, it slows down when it gets too far out in front of the curl
-        S.stepRideWorld(r, 1 / 60, Object.assign(autopilot(r, 0.6), { stall: r.curl > 14 }), rand, t);
-        t += 1 / 60;
-      }
-      outcomes[r.over || 'timeout'] = (outcomes[r.over || 'timeout'] || 0) + 1;
-      dist += r.dist;
-      secs += r.t;
-      rides++;
-      if (!Number.isFinite(r.q) || !Number.isFinite(r.wx) || !Number.isFinite(r.wy)) failed = true;
-      tt += sim.inp.period * 0.6; // on to the next wave
+    const q = S.trialRides(sim, c.x, c.y, 12, 1 / 60);
+    console.log(`   real wave  ${JSON.stringify(q.out)} avg ${q.dist.toFixed(0)} m in ${q.secs.toFixed(1)} s over ${q.n} rides, ${q.tube.toFixed(1)} s in the barrel`);
+    if (q.bad) failed = true;
+    const need = WANT[name];
+    if (need && (q.n < 6 || q.secs < need[0] || q.secs > need[1])) {
+      console.error(`   ${name}: rides should last ${need[0]} to ${need[1]} s at the best peak`);
+      failed = true;
     }
-    console.log(`   real wave  ${JSON.stringify(outcomes)} avg ${rides ? (dist / rides).toFixed(0) : 0} m in ${rides ? (secs / rides).toFixed(1) : 0} s over ${rides} rides`);
   }
 }
 // Popping up: at the best peak of the home break, sweep a few wave periods in small steps.
