@@ -922,35 +922,43 @@ export function createMapView(canvas) {
   const surfer = new THREE.Group();
   const rig = new THREE.Group(); // board and rider. Faces +x.
   surfer.add(rig);
-  const board = part(new THREE.SphereGeometry(1, 20, 10), mat(0xf6efdc), rig, 0, 0.05, 0);
+  // The board, with fins, and the rider, as two groups: in a wipeout they part company.
+  const boardG = new THREE.Group(), body = new THREE.Group();
+  rig.add(boardG, body);
+  const board = part(new THREE.SphereGeometry(1, 20, 10), mat(0xf6efdc), boardG, 0, 0.05, 0);
   board.scale.set(1.4, 0.05, 0.36);
-  part(new THREE.BoxGeometry(2.2, 0.012, 0.035), mat(0xd8523c), rig, 0, 0.1, 0);
-  const hips = new THREE.Group();
-  hips.position.set(-0.2, 0.12, 0);
-  rig.add(hips);
-  part(new THREE.CapsuleGeometry(0.17, 0.42, 4, 10), suit, hips, 0, 0.36, 0);
-  part(new THREE.SphereGeometry(0.135, 12, 10), skin, hips, 0.02, 0.82, 0);
-  part(new THREE.SphereGeometry(0.15, 12, 10, 0, 6.3, 0, 2.0), suit, hips, -0.015, 0.83, 0).rotation.z = 0.5; // the hood. It is 52 degrees in there.
-  const arms = [-1, 1].map((sd) => {
-    const sh = new THREE.Group();
-    sh.position.set(0, 0.6, sd * 0.23);
-    hips.add(sh);
-    part(new THREE.CapsuleGeometry(0.055, 0.42, 3, 8), suit, sh, 0, -0.26, 0);
-    part(new THREE.SphereGeometry(0.06, 8, 6), suit, sh, 0, -0.54, 0); // gloves
-    return sh;
-  });
-  const legs = [-1, 1].map((sd) => {
-    const hip = new THREE.Group();
-    hip.position.set(-0.2, 0.12, sd * 0.12);
-    rig.add(hip);
-    part(new THREE.CapsuleGeometry(0.07, 0.62, 3, 8), suit, hip, -0.4, 0, 0).rotation.z = Math.PI / 2;
-    part(new THREE.SphereGeometry(0.075, 8, 6), suit, hip, -0.82, 0, 0); // booties
-    return hip;
-  });
+  part(new THREE.BoxGeometry(2.2, 0.012, 0.035), mat(0xd8523c), boardG, 0, 0.1, 0);
+  for (const [fx, fz, fs] of [[-1.12, 0, 1], [-0.95, 0.16, 0.8], [-0.95, -0.16, 0.8]]) {
+    const fin = part(new THREE.ConeGeometry(0.09 * fs, 0.2 * fs, 4), suit, boardG, fx, -0.06, fz);
+    fin.rotation.z = Math.PI - 0.45; // raked back
+    fin.scale.z = 0.25;
+  }
+  // The rider is a stick figure with joints, drawn fat: every limb is two capsules stretched
+  // between points worked out each frame (hip, knee, foot; shoulder, elbow, hand). A pose is
+  // just where the pelvis, feet and hands should be. The knees and elbows find themselves.
+  const panel = mat(0xd8523c), hairM = mat(0xe9c46a);
+  const bone = (r, m2) => part(new THREE.CapsuleGeometry(r, 1, 3, 8), m2, body);
+  const torso = bone(0.165, suit), chest = bone(0.18, panel);
+  const pelvis = part(new THREE.SphereGeometry(0.165, 10, 8), suit, body);
+  const head = new THREE.Group();
+  body.add(head);
+  part(new THREE.SphereGeometry(0.15, 12, 10), skin, head);
+  part(new THREE.SphereGeometry(0.036, 8, 6), skin, head, 0.148, -0.02, 0); // a nose, so the head has a front
+  part(new THREE.SphereGeometry(0.163, 12, 10, 0, 6.3, 0, 1.85), hairM, head, -0.012, 0.012, 0).rotation.z = 0.55; // salt-bleached mop
+  part(new THREE.SphereGeometry(0.1, 8, 6), suit, head, -0.1, -0.15, 0).scale.set(1, 0.7, 1.4); // the hood, pushed back
+  const mkLimbs = (r1, r2, endGeo, endMat) => [0, 1].map(() => ({
+    a: bone(r1, suit), b: bone(r2, suit), j: part(new THREE.SphereGeometry(r1 * 1.05, 8, 6), suit, body), e: part(endGeo, endMat, body),
+  }));
+  const legsL = mkLimbs(0.082, 0.066, new THREE.SphereGeometry(0.075, 8, 6), skin);
+  const armsL = mkLimbs(0.06, 0.05, new THREE.SphereGeometry(0.06, 8, 6), skin);
+  legsL.forEach((l) => l.e.scale.set(1.25, 0.6, 1.25)); // bare feet, flat on the deck
+  const shoulders = [0, 1].map(() => part(new THREE.SphereGeometry(0.075, 8, 6), suit, body));
   inked(rig, 0.03);
+  // the leash, from the tail of the board to the back ankle. Too thin to outline.
+  const leash = [0, 1].map(() => part(new THREE.CapsuleGeometry(0.014, 1, 2, 5), mat(0x15191c), rig));
   surfer.scale.setScalar(BIG);
   scene.add(surfer);
-  let pose = 0, stroke = 0, stand = 0, pitchS = 0, rollS = 0, face = Math.PI / 2;
+  let pose = 0, stroke = 0, stand = 0, pitchS = 0, rollS = 0, bankS = 0, crouchS = 0, face = Math.PI / 2;
   // x, y in meters. lift = water height there. heading = radians in the map plane.
   // paddling = lying down and stroking, otherwise sitting up and waiting.
   // prone: lying on the board ready to go, whether or not the arms are working
@@ -960,7 +968,7 @@ export function createMapView(canvas) {
   const faceLines = (e, tube) => { lines = e; lineTube = tube || 0; };
   function setSurfer(x, y, lift, heading, paddling, t, dt, prone, riding) {
     pose += ((paddling || prone ? 1 : 0) - pose) * Math.min(1, dt * 5);
-    stand += ((riding ? 1 : 0) - stand) * Math.min(1, dt * 9);
+    stand += ((riding ? 1 : 0) - stand) * Math.min(1, dt * 5.5); // the pop-up takes a moment: feet swing under, then up
     // riding or paddling, anyone down at water level gets the faces drawn to be read
     const along = riding ? riding.along : lines;
     if (along) U.uRideE.value.set(along[0], along[1]);
@@ -984,35 +992,98 @@ export function createMapView(canvas) {
     dog.rotation.y = Math.atan2(y + dog.position.z, x - dog.position.x);
     tail.rotation.y = 0.5 * Math.sin(t * 9) * (paddling ? 1 : 0.35);
     dhead.rotation.z = 0.06 * Math.sin(t * 0.8);
-    const up = stand, sit = (1 - pose) * (1 - up), lie = pose * (1 - up);
+    if (DBG_POSE) { pose = DBG_POSE === 'lie' || DBG_POSE === 'paddle' ? 1 : 0; stroke = DBG_POSE === 'paddle' ? 1 : 0; } // &pose=sit|lie|paddle: hold a pose for a screenshot
+    const up = stand * stand * (3 - 2 * stand), sit = (1 - pose) * (1 - up), lie = pose * (1 - up);
     const bank = riding ? riding.bank : 0, crouch = riding ? riding.crouch : 0, wipe = riding ? riding.wipe || 0 : 0;
     // riding, the board lies on the face: nose up or down with the slope, and rolled to it
     const kk = Math.min(1, dt * 30); // quick, or the board lags the water and sinks into it
     pitchS += ((riding ? riding.pitch || 0 : 0) - pitchS) * kk;
     rollS += ((riding ? (riding.roll || 0) + bank : 0) - rollS) * kk;
-    rig.rotation.z = 0.16 * sit + 0.03 * Math.sin(t * 1.7) * (1 - up) + pitchS * up + wipe * 5;
-    rig.rotation.x = 0.05 * Math.sin(t * 1.3) * (1 - up) + rollS * up + wipe * 7;
-    rig.position.y = 0.06 * up - Math.min(1.2, wipe * 1.5);
-    // the rider leans back against the tilt of the board to stay over their feet
-    hips.rotation.x = -rollS * 0.6 * up;
-    // Standing: side-on to the board, knees bent, one foot forward, arms out for balance.
-    const hipY = 0.12 + up * (0.62 - 0.2 * crouch);
-    hips.position.y = hipY;
-    hips.rotation.z = -1.32 * lie - 0.1 * sit - (0.3 + 0.3 * crouch) * up;
-    hips.rotation.y = 1.05 * up;
-    arms.forEach((a, i) => {
-      // sitting: hands resting forward on the board. Paddling: alternate strokes.
-      a.rotation.z = 0.5 * sit + lie * (1.5 + 1.2 * stroke * Math.sin(t * 7 + i * Math.PI)) + up * 0.35;
-      a.rotation.x = (i ? 1 : -1) * (0.3 * lie + 1.15 * up);
-    });
-    legs.forEach((l, i) => {
-      // sitting: legs hang in the water, straddling the board. Standing: straight down, feet apart along the board.
-      l.position.y = hipY;
-      l.position.x = -0.2 + up * (i ? 0.1 : -0.1);
-      l.rotation.z = 1.25 * sit + up * (Math.PI / 2 + (i ? 0.55 : -0.5) * (1 + 0.5 * crouch));
-      l.rotation.x = (i ? 1 : -1) * 0.5 * sit;
-    });
+    bankS += (bank - bankS) * Math.min(1, dt * 8);
+    crouchS += (crouch - crouchS) * Math.min(1, dt * 7);
+    rig.rotation.z = 0.16 * sit + 0.03 * Math.sin(t * 1.7) * (1 - up) + pitchS * up;
+    rig.rotation.x = 0.05 * Math.sin(t * 1.3) * (1 - up) + rollS * up;
+    rig.position.y = 0.06 * up;
+    // A wipeout: the rider goes one way, tumbling, and the board goes the other, end over end.
+    const w1 = Math.min(1, wipe * 1.2);
+    body.rotation.set(wipe * 7, 0, wipe * 5);
+    body.position.set(0.5 * w1, 0.5 * Math.sin(w1 * Math.PI) - Math.min(1.3, wipe * 1.5), 0);
+    boardG.rotation.set(wipe * 2.5, 0, -wipe * 4);
+    boardG.position.set(-1.8 * w1, 0.9 * Math.sin(w1 * Math.PI), 0.4 * w1);
+    leash.forEach((l) => { l.visible = wipe === 0; });
+
+    // ---- the three poses, as where things should be, in meters on the board (+x is the nose)
+    const g = goofy ? -1 : 1; // which way the chest faces when standing. Regular: left foot forward.
+    const fi = goofy ? 1 : 0; // which leg and arm are the front ones (0 is the left)
+    const cr = crouchS, deck = 0.14, sway = Math.sin(t * 2.3) * 0.015;
+    const tw = 0.6 - bankS * 0.8; // chest opened toward the nose, more when turning that way
+    const P = mix3([-0.2, 0.2, 0], [-0.35, 0.17, 0], [-0.3, deck + 0.69 - 0.3 * cr + sway, g * (-0.06 - 0.25 * bankS)]);
+    const Uu = norm(mix3([0.12, 1, 0], [1, 0.24 + 0.05 * stroke, 0], [0.16, 1, g * (0.4 + 0.5 * cr + 0.5 * bankS)]));
+    let A = mix3([0, 0, 1], [0, 0, 1], [-g * Math.cos(tw), 0, Math.sin(tw)]);
+    A = norm(sub(A, mul(Uu, dot(A, Uu))));
+    const C = add(P, mul(Uu, 0.5));
+    for (let i = 0; i < 2; i++) {
+      const s = i ? 1 : -1, front = i === fi;
+      const Sh = add(C, mul(A, s * 0.21)), Hp = add(P, mul(A, s * 0.1));
+      // feet
+      const foot = mix3([0.02, -0.42 + 0.03 * Math.sin(t * 1.9 + i * 2), s * 0.31], [-1.22, 0.16, s * 0.11], front ? [0.14, deck, g * 0.03] : [-0.68, deck, -g * 0.02]);
+      const kpole = mix3([1, 0.4, s * 0.4], [0, 1, 0], [front ? 0.7 : -0.7, 0.2, g]);
+      const [knee, fend] = ik(Hp, foot, 0.45, 0.45, kpole);
+      const L = legsL[i];
+      seg(L.a, Hp, knee); seg(L.b, knee, fend);
+      L.j.position.set(knee[0], knee[1], knee[2]); L.e.position.set(fend[0], fend[1] - 0.02, fend[2]);
+      // hands. Sitting: resting on the board. Lying: by the rails, or stroking, one then the other.
+      const ph = t * 7 + i * Math.PI;
+      const rest = [Sh[0] + 0.1, 0.13, s * 0.25], pull = [Sh[0] + 0.12 + 0.4 * Math.cos(ph), 0.0 - 0.24 * Math.sin(ph), s * 0.37];
+      const lieH = [rest[0] + (pull[0] - rest[0]) * stroke, rest[1] + (pull[1] - rest[1]) * stroke, rest[2] + (pull[2] - rest[2]) * stroke];
+      // Standing: the front arm points down the line, the back arm is out behind for balance.
+      // Both drop in a crouch and swing against a turn.
+      const upH = front ? [Sh[0] + 0.5, Sh[1] - 0.06 - 0.12 * cr, Sh[2] + g * (0.08 - 0.5 * bankS)] : [Sh[0] - 0.46, Sh[1] + 0.06 - 0.2 * cr, Sh[2] + g * (0.12 - 0.5 * bankS)];
+      const hand = mix3([0.24, 0.14, s * 0.14], lieH, upH);
+      const epole = mix3([-0.4, -0.3, s], [0, 1, s], [0, -1, -g * 0.5]);
+      const [elbow, hend] = ik(Sh, hand, 0.29, 0.27, epole);
+      const Ar = armsL[i];
+      seg(Ar.a, Sh, elbow); seg(Ar.b, elbow, hend);
+      Ar.j.position.set(elbow[0], elbow[1], elbow[2]); Ar.e.position.set(hend[0], hend[1], hend[2]);
+      shoulders[i].position.set(Sh[0], Sh[1], Sh[2]);
+      if (i !== fi) {
+        // the leash runs from the back ankle to the tail, with some slack in it
+        const tailP = [-1.3, 0.1, 0], mid = [(fend[0] + tailP[0]) / 2, Math.min(fend[1], 0.12) - 0.02 + 0.1 * (sit + lie), (fend[2] + tailP[2]) / 2 + 0.12];
+        seg(leash[0], fend, mid); seg(leash[1], mid, tailP);
+      }
+    }
+    seg(torso, add(P, mul(Uu, 0.05)), add(P, mul(Uu, 0.42)));
+    seg(chest, add(P, mul(Uu, 0.3)), add(P, mul(Uu, 0.44)));
+    pelvis.position.set(P[0], P[1], P[2]);
+    const Hd = add(P, mul(Uu, 0.78));
+    // the head looks where they are going, chin up when lying down
+    head.position.set(Hd[0] + 0.03 * lie, Hd[1] + 0.07 * lie, Hd[2]);
+    head.rotation.set(0, 0, 0.25 * lie - 0.1 * up * cr);
+    function mix3(a, b, c) { return [a[0] * sit + b[0] * lie + c[0] * up, a[1] * sit + b[1] * lie + c[1] * up, a[2] * sit + b[2] * lie + c[2] * up]; }
   }
+  // Small vector sums, and the one bit of real work: given where a limb starts and where its end
+  // should be, find the knee or elbow. pole says which way it should stick out.
+  const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const mul = (a, k) => [a[0] * k, a[1] * k, a[2] * k], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const norm = (a) => mul(a, 1 / (Math.hypot(a[0], a[1], a[2]) || 1));
+  function ik(a, b, l1, l2, pole) {
+    let d = sub(b, a), n = Math.hypot(d[0], d[1], d[2]) || 1e-4;
+    const dir = mul(d, 1 / n);
+    n = Math.max(Math.abs(l1 - l2) + 0.02, Math.min(l1 + l2 - 0.004, n));
+    const a1 = (l1 * l1 - l2 * l2 + n * n) / (2 * n), hgt = Math.sqrt(Math.max(0, l1 * l1 - a1 * a1));
+    const perp = norm(sub(pole, mul(dir, dot(pole, dir))));
+    return [add(add(a, mul(dir, a1)), mul(perp, hgt)), add(a, mul(dir, n))];
+  }
+  const YAX = new THREE.Vector3(0, 1, 0), segV = new THREE.Vector3();
+  function seg(mesh, a, b) {
+    const d = sub(b, a), n = Math.hypot(d[0], d[1], d[2]) || 1e-4;
+    mesh.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+    mesh.quaternion.setFromUnitVectors(YAX, segV.set(d[0] / n, d[1] / n, d[2] / n));
+    mesh.scale.y = n;
+  }
+  const DBG_POSE = new URLSearchParams(window.location.search).get('pose');
+  let goofy = true;
+  const setStance = (gf) => { goofy = !!gf; };
 
   let tilt = 52, yaw = 0, zoom = 1, sx = 0, sy = 150, lastSim = null, vw = 1, vh = 1, free = null, cur = { px: 0, py: 0, h: 100, zoom: 1, big: 1 };
   // The camera circles a spot in the lineup. Tilt is how far down it looks (90 is
@@ -1147,5 +1218,5 @@ export function createMapView(canvas) {
     const t = -camera.position.y / ray.y;
     return [camera.position.x + ray.x * t, -(camera.position.z + ray.z * t)];
   }
-  return { setSim, resize, render, setView, viewInfo, setSurfer, faceLines, project, unproject, vex: () => U.uVex.value };
+  return { setSim, resize, render, setView, viewInfo, setSurfer, setStance, faceLines, project, unproject, vex: () => U.uVex.value };
 }

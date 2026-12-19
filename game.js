@@ -174,6 +174,15 @@ import { createMapView } from './mapview.js';
       e.preventDefault();
       return setSurfView(!surfView);
     }
+    if (k === 'g' && (surfView || mode === 'ride')) {
+      // goofy or regular: which foot goes forward
+      goofy = !goofy;
+      mapView.setStance(goofy);
+      try {
+        window.localStorage.setItem('swell.goofy', goofy ? '1' : '0');
+      } catch (err) { /* fine */ }
+      return;
+    }
     if (k === 'escape' && surfView) return setSurfView(false);
     if (GAME_KEYS.indexOf(k) < 0 && !(camMode && CAM_KEYS.indexOf(k) >= 0) && !(surfView && k === 'q')) return;
     e.preventDefault();
@@ -237,6 +246,12 @@ import { createMapView } from './mapview.js';
   // How high the water stands at a spot right now. Mirrors wave() in mapview.js, roughly.
   // How tall the water stands at a point. The same shape the map shader draws, wall, foam heap,
   // barrel and all, or the surfer floats in mid-air or sinks.
+  let goofy = true; // right foot forward, as the owner rides. G swaps it.
+  try {
+    goofy = window.localStorage.getItem('swell.goofy') !== '0';
+  } catch (err) { /* fine */ }
+  if (params.get('stance')) goofy = params.get('stance') !== 'regular';
+  mapView.setStance(goofy);
   let tubeNow = 0; // how hollow the shader is drawing barrels right now
   const nearView = () => surfView || (mode !== 'lineup' && ride && ride.world);
   function waterLift(x, y) {
@@ -1164,8 +1179,8 @@ import { createMapView } from './mapview.js';
   // ---- Main loop ---------------------------------------------------------------------------
   const KEYS = {
     lineup: [['W A S D', 'paddle'], ['F', 'get in the water'], ['C', 'move the camera'], ['Drag', 'move a dot, or yourself'], ['Double-click', 'add a shore point'], ['Right-click', 'delete']],
-    ride: [['W', 'up the face'], ['S', 'down the face'], ['A or D', 'slow down, let the curl catch up']],
-    surf: [['W', 'paddle'], ['A D', 'turn'], ['S', 'back up'], ['Space', 'pop up'], ['Q', 'look back'], ['F', 'back to the map']],
+    ride: [['W', 'up the face'], ['S', 'down the face'], ['A or D', 'slow down, let the curl catch up'], ['G', 'goofy / regular']],
+    surf: [['W', 'paddle'], ['A D', 'turn'], ['S', 'back up'], ['Space', 'pop up'], ['Q', 'look back'], ['G', 'goofy / regular'], ['F', 'back to the map']],
     wipeout: [],
     summary: [['Space', 'paddle back out']],
     camera: [['W A S D', 'move'], ['Two fingers', 'look around'], ['Space', 'up'], ['Shift', 'down'], ['Pinch', 'closer, further'], ['Q E', 'turn'], ['C', 'done']],
