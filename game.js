@@ -76,8 +76,62 @@ import { createMapView } from './mapview.js';
     }
   }
   let activePreset = null; // { b: the button, js: the inputs it produced }
+  // Undo for the beach. The coast is the things shaping changes: shore points, features, and the
+  // seabed sliders. Each recompute compares it with the last one seen. A change is one step once
+  // it has settled: a whole drag is one step, and so is a run of slider or wheel ticks.
+  const COAST_KEYS = ['shore', 'features', 'slope', 'barH', 'barD', 'barGap'];
+  const coastOf = () => JSON.stringify(COAST_KEYS.map((k) => inputs[k]));
+  let undoStack = [], coastWas = null, undoFrom = null, undoTimer = 0;
+  function undoButton() {
+    const b = $('undoBeach');
+    if (b) {
+      b.disabled = !undoStack.length && undoFrom === null;
+      b.textContent = undoStack.length + (undoFrom === null ? 0 : 1) ? 'Undo (' + (undoStack.length + (undoFrom === null ? 0 : 1)) + ')' : 'Undo';
+    }
+  }
+  function settleUndo() {
+    clearTimeout(undoTimer);
+    if (mouse.drag) return void (undoTimer = setTimeout(settleUndo, 250)); // not while something is being dragged
+    if (undoFrom !== null && undoFrom !== coastWas) undoStack.push(undoFrom);
+    if (undoStack.length > 100) undoStack.shift();
+    undoFrom = null;
+    undoButton();
+  }
+  function noteCoast() {
+    const now = coastOf();
+    if (coastWas !== null && now !== coastWas) {
+      if (undoFrom === null) undoFrom = coastWas;
+      clearTimeout(undoTimer);
+      undoTimer = setTimeout(settleUndo, 400);
+    }
+    coastWas = now;
+    undoButton();
+  }
+  function forgetUndo() { // a new coast: nothing to go back to
+    clearTimeout(undoTimer);
+    undoStack = [];
+    undoFrom = null;
+    coastWas = coastOf();
+    undoButton();
+  }
+  function undoBeach() {
+    clearTimeout(undoTimer);
+    const to = undoFrom !== null ? undoFrom : undoStack.pop();
+    undoFrom = null;
+    if (to === undefined || to === null) return say('Nothing to undo.');
+    const vals = JSON.parse(to);
+    COAST_KEYS.forEach((k, i) => (vals[i] === null || vals[i] === undefined ? delete inputs[k] : (inputs[k] = vals[i])));
+    coastWas = to; // so putting it back is not itself an edit
+    sel = null;
+    mouse.drag = null;
+    renderInspector();
+    syncControls();
+    recompute();
+    placeMe();
+  }
   function recompute() {
     dirty = false;
+    noteCoast();
     sim = S.buildSim(inputs);
     spot = S.bestSpot(sim);
     rep = S.report(sim, spot);
@@ -141,12 +195,21 @@ import { createMapView } from './mapview.js';
           tide: Math.round((R() * 2 - 1) * 10) / 10,
         });
       } else {
+        const had = !!inputs.view;
         inputs = clone(S.PRESETS[name]);
         sel = null;
+        // A coast can say where the camera should stand for it. Leaving such a coast puts the
+        // camera back where the player keeps it.
+        if (!editMode && (inputs.view || had)) {
+          camAnim = null;
+          Object.assign(cam, CAM0, inputs.view || {}, { flip: cam.flip });
+          showCam(false);
+        }
       }
       renderInspector();
       syncControls();
       recompute();
+      forgetUndo();
       placeMe();
       b.blur();
     });
@@ -162,6 +225,11 @@ import { createMapView } from './mapview.js';
   const GAME_KEYS = [' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'];
   window.addEventListener('keydown', (e) => {
     const k = (e.key || '').toLowerCase();
+    if (k === 'z' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '')) {
+      e.preventDefault();
+      undoBeach();
+      return;
+    }
     if ((k === 'delete' || k === 'backspace') && sel && mode === 'lineup') {
       e.preventDefault();
       removeSel();
@@ -1305,6 +1373,7 @@ import { createMapView } from './mapview.js';
         follow: saved.follow !== false, px: +saved.px || 0, py: +saved.py || 0, ph: +saved.ph || 80, flip: !!saved.flip,
       });
   } catch (e) { /* fine */ }
+  if (params.get('preset') && inputs.view) Object.assign(cam, inputs.view); // opened straight onto a coast with a view of its own
   if (params.get('tilt')) cam.tilt = parseFloat(params.get('tilt')); // debug
   const SURF0 = params.get('surf'); // debug: start in the surfer view. surf=back looks over the shoulder
   if (params.get('yaw')) cam.yaw = parseFloat(params.get('yaw'));
@@ -1452,6 +1521,10 @@ import { createMapView } from './mapview.js';
     if (a.t >= 1) camAnim = null;
     showCam(a.t >= 1 && !!a.save); // only the view you came back to is remembered
   }
+  $('undoBeach').addEventListener('click', () => {
+    undoBeach();
+    $('undoBeach').blur();
+  });
   $('editBeach').addEventListener('click', () => {
     setEdit(!editMode);
     $('editBeach').blur();

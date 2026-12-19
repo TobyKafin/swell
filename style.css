@@ -147,4 +147,6 @@ input[type=range]:disabled { opacity: 0.45; cursor: default; }
 
 /* the switch that unlocks the coast for editing */
 #editBeach { width: 100%; margin: 0 0 10px; }
+#undoBeach { width: 100%; margin: 0 0 10px; }
+#undoBeach:disabled { opacity: 0.45; cursor: default; }
 #coastTools[hidden] { display: none; }

@@ -87,24 +87,26 @@
       [[88, 150, 9, 6, 20, 2.5], [72, 128, 7, 5, -10, 2], [104, 196, 8, 5, 40, 3], [-150, 112, 8, 6, 10, 2.5], [-165, 172, 9, 6, -20, 3], [-30, 118, 3, 2, 0, 0.6]]
         .map(([x, y, r, w, ang, hgt]) => ({ type: 'rocks', x, y, r, w, ang, hgt }))),
   };
-  // Big River Beach, Mendocino, laid out from a satellite picture at about half scale, sea (west)
-  // up the grid and +x north. Mendocino Bay: the long Mendocino Headlands on the north side keep
-  // the northwest wind and a good part of the swell off it; the south shore is a cliff running
-  // away to the south. Between them the river has built a broad sand flat that runs back level
-  // to the high Highway 1 bridge. Big River comes in under the south end of the bridge and runs
-  // along the foot of the south cliff to the sea. Sand bottom. The wave is a soft peak on the
-  // bar off the river mouth, a left and a right, best small and clean. The river's current runs
-  // out through the lineup: slack near the top of the tide, strong as it drops, and the harder it
-  // runs the steeper it stands the waves up. The bar's shape was found by search.
+  // Big River Beach, Mendocino, traced off a satellite picture at about 40% scale and turned so
+  // that the beach faces up the grid, which is south-southwest: the way the bay opens. Seen from
+  // behind the beach, the south cliff runs straight out to sea up the left side, and the north
+  // shore curves away to the right toward the Mendocino Headlands, which are off the map and
+  // keep the northwest wind and much of a west swell out. The sand is a wedge: the surf along
+  // its front, a bluff closing in from the right, and Big River down its left side at the foot
+  // of the south cliff, with a strip of sand running on inland along the river's north bank. The Highway 1 bridge crosses the river behind it, on the diagonal. Sand
+  // bottom. The wave is a soft peak on the bar off the river mouth, best small and clean. The
+  // river's current runs out through the lineup: slack near the top of the tide, strong as it
+  // drops, and the harder it runs the steeper it stands the waves up. The bar was found by search.
   SPOTS.bigriver = {
-    shore: [[-200, 150], [-160, 142], [-125, 134], [-98, 126], [-88, 104], [-66, 100], [-52, 112], [-20, 118], [20, 116], [50, 110], [70, 112], [86, 140], [98, 180], [112, 222], [132, 258], [160, 282], [200, 292]].map(([x, y]) => ({ x, y, slope: 2.8 })),
+    shore: [[-200, 345], [-104, 340], [-96, 286], [-88, 236], [-82, 190], [-78, 150], [-74, 118], [-62, 106], [-40, 106], [-10, 109], [30, 111], [62, 111], [90, 120], [122, 135], [150, 152], [175, 170], [200, 186]].map(([x, y]) => ({ x, y, slope: 2.8 })),
     slope: 2.8, barH: 0.4, barD: 60, barGap: 170,
-    flat: { x0: -92, x1: 74 }, // the sand flat the river has built, running back level to the bridge
-    river: { pts: [[-58, -12, 17, 2.4], [-62, 22, 16, 2.2], [-56, 58, 14, 1.9], [-70, 88, 13, 1.7], [-78, 112, 14, 1.6], [-84, 140, 16, 1.6]], flow: 0.9 },
-    bridge: { y: 16, x0: -112, x1: 40, h: 13 },
-    home: { x: -35, y: 210, r: 45 },
-    features: [{ type: 'bar', x: -40, y: 190, r: 65, w: 45, ang: 15, depth: 1.2 }].concat( // the river's bar, fanned out off the mouth
-      [[150, 300, 10, 7, 20, 6], [118, 262, 7, 5, -10, 4], [92, 196, 6, 4, 10, 2.5], [84, 160, 5, 4, 30, 2], [-150, 172, 9, 6, -20, 5], [-176, 186, 8, 6, 10, 4], [-122, 152, 5, 4, 0, 2]]
+    flat: { poly: [[72, 114], [42, 62], [8, 18], [-36, 8], [-90, 2], [-205, -6], [-205, 44], [-150, 50], [-120, 64], [-92, 84], [-76, 104], [-60, 114]] }, // the wedge of sand, and the strip of it that runs back up the river's north bank: you can walk from the surf a long way inland on sand
+    river: { pts: [[-215, 36, 17, 2.6], [-150, 42, 16, 2.4], [-112, 60, 15, 2.1], [-78, 82, 13, 1.8], [-58, 104, 12, 1.6], [-50, 126, 13, 1.6], [-46, 150, 15, 1.6]], flow: 0.9 },
+    bridge: { x0: -150, y0: 62, x1: -66, y1: -52, h: 13 },
+    view: { px: -10, py: -215, ph: 175, tilt: 31, yaw: -6, follow: false }, // where the camera stands for this coast: back and to the right, so the bridge, the river and the surf are all in it
+    home: { x: -30, y: 222, r: 45 },
+    features: [{ type: 'bar', x: 0, y: 195, r: 65, w: 45, ang: 15, depth: 1.7 }].concat( // the river's bar, fanned out off the mouth
+      [[-72, 212, 7, 5, 20, 3.5], [-66, 262, 8, 6, -10, 4.5], [-84, 300, 9, 6, 30, 5], [-68, 166, 5, 4, 0, 2], [112, 150, 6, 4, 10, 2.5], [150, 176, 7, 5, 30, 3], [180, 200, 8, 6, -20, 4]]
         .map(([x, y, r, w, ang, hgt]) => ({ type: 'rocks', x, y, r, w, ang, hgt }))),
   };
   const CALM = { swell2Ft: 0, period2: 8, dir2Deg: -25, group: 0.7 };
@@ -116,7 +118,7 @@
     victory: Object.assign({}, SPOTS.beach, CALM, { swellFt: 9, period: 9, dirDeg: 0, windKt: 28, windDeg: 180, tide: 0, swell2Ft: 4, period2: 7, dir2Deg: 30 }),
     big: Object.assign({}, SPOTS.point, CALM, { swellFt: 10, period: 18, dirDeg: 20, windKt: 6, windDeg: 0, tide: -0.2 }),
     arena: Object.assign({}, SPOTS.arena, CALM, { swellFt: 5, period: 15, dirDeg: -18, windKt: 5, windDeg: 0, tide: 0, fog: 0.3 }),
-    bigriver: Object.assign({}, SPOTS.bigriver, CALM, { swellFt: 3, period: 12, dirDeg: 10, windKt: 6, windDeg: 0, tide: 0.5, fog: 0.5 }),
+    bigriver: Object.assign({}, SPOTS.bigriver, CALM, { swellFt: 3, period: 12, dirDeg: -24, windKt: 6, windDeg: 0, tide: 0.5, fog: 0.5 }),
     cove: Object.assign({}, SPOTS.cove, CALM, { swellFt: 4, period: 12, dirDeg: -12, windKt: 5, windDeg: 0, tide: 0.2 }),
   };
 
@@ -151,16 +153,37 @@
   // to the sea, flow in m/s at mid tide. riverAt finds the nearest bit of it to a point: how far
   // off the centre line (dr), the half width and depth there, which way the water runs (tx, ty),
   // and how far past the last point (out, in meters; 0 while still beside the river).
+  // (riverNear is a cheap way to say no: is the point anywhere near the river, or near the jet
+  // that runs on from its last stretch? Most of the map is not, and riverAt is not free.)
+  function riverNear(rv, x, y, jet) {
+    if (!rv.box) {
+      const p = rv.pts, n = p.length, b = [Infinity, Infinity, -Infinity, -Infinity], add = (px, py, m) => {
+        b[0] = Math.min(b[0], px - m); b[1] = Math.min(b[1], py - m); b[2] = Math.max(b[2], px + m); b[3] = Math.max(b[3], py + m);
+      };
+      for (const q of p) add(q[0], q[1], 90);
+      const tx = p[n - 1][0] - p[n - 2][0], ty = p[n - 1][1] - p[n - 2][1], L = Math.hypot(tx, ty) || 1, far = [Infinity, Infinity, -Infinity, -Infinity];
+      Object.defineProperty(rv, 'box', { value: b.slice(), enumerable: false }); // not copied with the inputs, not saved
+      for (const d of [0, 120, 240, 360]) add(p[n - 1][0] + (tx / L) * d, p[n - 1][1] + (ty / L) * d, 60 + 0.9 * d);
+      Object.defineProperty(rv, 'jetBox', { value: b, enumerable: false });
+    }
+    const b = jet ? rv.jetBox : rv.box;
+    return x > b[0] && x < b[2] && y > b[1] && y < b[3];
+  }
+  const RIV = { dr: 0, hw: 0, depth: 0, tx: 0, ty: 0, out: 0 };
   function riverAt(rv, x, y) {
     const p = rv.pts;
-    let best = null;
+    const best = RIV; // one object, used again each call: this runs for thousands of cells
+    best.dr = Infinity;
     for (let i = 0; i < p.length - 1; i++) {
       const ax = p[i][0], ay = p[i][1], bx = p[i + 1][0] - ax, by = p[i + 1][1] - ay, L = Math.hypot(bx, by) || 1;
       let t = ((x - ax) * bx + (y - ay) * by) / (L * L);
       const last = i === p.length - 2;
       t = Math.max(0, last ? t : Math.min(1, t));
       const tc = Math.min(1, t), qx = ax + bx * t, qy = ay + by * t, dr = Math.hypot(x - qx, y - qy);
-      if (!best || dr < best.dr) best = { dr, hw: p[i][2] + (p[i + 1][2] - p[i][2]) * tc, depth: p[i][3] + (p[i + 1][3] - p[i][3]) * tc, tx: bx / L, ty: by / L, out: Math.max(0, t - 1) * L };
+      if (dr < best.dr) {
+        best.dr = dr; best.hw = p[i][2] + (p[i + 1][2] - p[i][2]) * tc; best.depth = p[i][3] + (p[i + 1][3] - p[i][3]) * tc;
+        best.tx = bx / L; best.ty = by / L; best.out = Math.max(0, t - 1) * L;
+      }
     }
     return best;
   }
@@ -176,7 +199,7 @@
     for (let j = 0; j < NY; j++)
       for (let i = 0; i < NX; i++) {
         const k = j * NX + i;
-        if (h[k] <= 0.05) continue;
+        if (h[k] <= 0.05 || !riverNear(rv, X0 + (i + 0.5) * DX, (j + 0.5) * DX, true)) continue;
         const q = riverAt(rv, X0 + (i + 0.5) * DX, (j + 0.5) * DX);
         const wide = q.hw + 0.4 * q.out, a = q.dr / wide;
         if (a > 2.2) continue;
@@ -188,6 +211,17 @@
   }
   function currentAt(sim, x, y) {
     return sim.cur ? [sample(sim.cur.u, x, y), sample(sim.cur.v, x, y)] : [0, 0];
+  }
+  // How far inside a polygon a point is, in meters: negative outside.
+  function insidePoly(poly, x, y) {
+    let inside = false, best = Infinity;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const ax = poly[j][0], ay = poly[j][1], bx = poly[i][0], by = poly[i][1];
+      if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside;
+      const ex = bx - ax, ey = by - ay, t = clamp(((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey || 1), 0, 1);
+      best = Math.min(best, Math.hypot(x - ax - ex * t, y - ay - ey * t));
+    }
+    return inside ? best : -best;
   }
   function buildDepth(inp) {
     const { NX, NY, DX, X0 } = GRID;
@@ -246,14 +280,14 @@
           }
         } else {
           hh = Math.max(-5, 0.07 * d);
-          // A sand flat: between flat.x0 and flat.x1 the beach runs back level instead of
+          // A sand flat: inside the polygon flat.poly the beach runs back level instead of
           // climbing into a bluff after twenty meters. River mouths have them.
           if (inp.flat) {
-            const fw = sstep(inp.flat.x0 - 14, inp.flat.x0 + 4, x) * (1 - sstep(inp.flat.x1 - 4, inp.flat.x1 + 14, x));
-            hh += (Math.max(-0.5, 0.03 * d) - hh) * fw; // kept under where the rubble at a cliff's foot begins
+            const fw = sstep(-10, 6, insidePoly(inp.flat.poly, x, y));
+            hh += (Math.max(-0.4, 0.03 * d) - hh) * fw; // kept under where the wrack line and the rubble at a cliff's foot begin
           }
         }
-        if (inp.river && inp.river.pts && inp.river.pts.length > 1) {
+        if (inp.river && inp.river.pts && inp.river.pts.length > 1 && riverNear(inp.river, x, y, false)) {
           const q = riverAt(inp.river, x, y);
           if (q.out <= 0 || hh > 0) {
             const a = q.dr / q.hw, fade = Math.exp(-q.out / 60); // past the mouth the channel shoals away

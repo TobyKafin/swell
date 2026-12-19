@@ -125,7 +125,7 @@ float landEl(vec2 w, float h, float rock) {
   float hills = (fbm(w * 0.012 + 4.0) - 0.25) * 16.0 + (fbm(w * 0.05) - 0.5) * 3.0;
   float tall = 8.0 + 5.0 * fbm(w * 0.012 + 60.0); // 25 to 40 feet, depending where you stand
   // boulders and shelves of rock lying at the foot
-  float rub = smoothstep(0.55, 1.2, el) * max(0.0, fbm(w * 0.22 + 17.0) - 0.47) * 6.0 * (1.0 - bluff);
+  float rub = smoothstep(0.55, 1.2, el) * max(0.0, fbm(w * 0.22 + 17.0) - 0.47) * 6.0 * (1.0 - bluff) * step(0.0, w.y); // (not behind the back of the map, where a sand flat climbs slowly to the hills and would be all rubble)
   return el + (1.0 - step(0.2, rock)) * (bluff * tall + rub + max(0.0, hills) * 1.8 * smoothstep(2.0, 5.0, el));
 }
 `;
@@ -457,7 +457,7 @@ void main() {
 
   // sand: one warm colour, a darker wet band, a line of wrack
   vec3 col = mix(vec3(0.72, 0.62, 0.44), vec3(0.93, 0.82, 0.58), cut(0.32, el + 0.1 * (f02 - 0.5)));
-  if (top < 1.0) col = mix(col, vec3(0.42, 0.33, 0.22), cut(0.6, fbm(w * vec2(0.45, 2.0))) * cut(0.45, el) * (1.0 - cut(0.7, el)));
+  if (top < 1.0) col = mix(col, vec3(0.42, 0.33, 0.22), cut(0.6, fbm(w * vec2(0.45, 2.0))) * cut(0.45, el) * (1.0 - cut(0.7, el)) * step(0.0, w.y));
   // The cliff: dark wet rock at the bottom, weathered ochre above, in blocky patches.
   if (face > 0.0) {
     vec3 ochre = mix(vec3(0.52, 0.36, 0.17), vec3(0.80, 0.60, 0.26), lit);
@@ -983,31 +983,35 @@ export function createMapView(canvas) {
     pier.position.set(p.x, 0, -p.y0);
   }
 
-  // A highway bridge over a river mouth: `inputs.bridge = { y, x0, x1, h }`, a deck running along
-  // the coast at height h on tall concrete piers. Scenery only, and it stands behind the beach.
+  // A highway bridge over a river: `inputs.bridge = { x0, y0, x1, y1, h }`, a deck from one
+  // point to the other at height h on tall concrete piers. Scenery only.
   const bridge = new THREE.Group();
   let bridgeKey = '';
   scene.add(bridge);
   function buildBridge(sim) {
-    const b = sim.inp.bridge, key = b ? [b.y, b.x0, b.x1, b.h].join() : '';
+    const b = sim.inp.bridge, key = b ? [b.x0, b.y0, b.x1, b.y1, b.h].join() : '';
     bridge.visible = !!b;
     if (key === bridgeKey) return;
     bridgeKey = key;
     bridge.traverse((o) => o.isMesh && o.geometry.dispose());
     bridge.clear();
     if (!b) return;
-    const len = b.x1 - b.x0, wide = 7, conc = mat(0xcfc8b6), shade = mat(0x9c988c), rail = mat(0xe6e0d0);
-    part(new THREE.BoxGeometry(len + 30, 0.7, wide), conc, bridge, len / 2, b.h, 0); // the deck, run on into the bluff at both ends
-    part(new THREE.BoxGeometry(len + 30, 1.5, wide * 0.5), shade, bridge, len / 2, b.h - 1.0, 0); // the girder under it
+    const len = Math.hypot(b.x1 - b.x0, b.y1 - b.y0), wide = 8, run = 40; // run: how far the road carries on into the bluff at each end
+    const conc = mat(0xcfc8b6), shade = mat(0x9c988c), rail = mat(0xe6e0d0), road = mat(0x4b4f55), paint = mat(0xe9c85a);
+    part(new THREE.BoxGeometry(len + 2 * run, 0.7, wide), conc, bridge, len / 2, b.h, 0); // the deck
+    part(new THREE.BoxGeometry(len + 2 * run, 0.1, wide - 2.2), road, bridge, len / 2, b.h + 0.4, 0); // the road on it
+    for (let d = -run + 2; d < len + run - 4; d += 7) part(new THREE.BoxGeometry(3.2, 0.04, 0.22), paint, bridge, d, b.h + 0.47, 0); // and its centre line
+    part(new THREE.BoxGeometry(len + 2 * run, 1.6, wide * 0.5), shade, bridge, len / 2, b.h - 1.1, 0); // the girder under it
     for (const sd of [-1, 1]) {
-      part(new THREE.BoxGeometry(len + 30, 0.16, 0.16), rail, bridge, len / 2, b.h + 1.3, sd * (wide / 2 - 0.15));
-      for (let d = -12; d <= len + 12; d += 3) part(new THREE.BoxGeometry(0.14, 1.0, 0.14), rail, bridge, d, b.h + 0.8, sd * (wide / 2 - 0.15));
+      part(new THREE.BoxGeometry(len + 2 * run, 0.16, 0.16), rail, bridge, len / 2, b.h + 1.35, sd * (wide / 2 - 0.2));
+      part(new THREE.BoxGeometry(len + 2 * run, 0.5, 0.3), conc, bridge, len / 2, b.h + 0.55, sd * (wide / 2 - 0.2)); // the kerb
+      for (let d = -run; d <= len + run; d += 3) part(new THREE.BoxGeometry(0.14, 0.8, 0.14), rail, bridge, d, b.h + 1.0, sd * (wide / 2 - 0.2));
     }
-    const n = Math.max(2, Math.round(len / 32));
+    const n = Math.max(2, Math.round(len / 30));
     for (let k = 0; k <= n; k++) {
-      const d = (len * (k + 0.5)) / (n + 1), tall = b.h + 4;
-      part(new THREE.BoxGeometry(2.2, tall, wide * 0.62), conc, bridge, d, b.h - 1.6 - tall / 2, 0); // a pier, footed well below the sand
-      part(new THREE.BoxGeometry(3.4, 0.9, wide * 0.8), shade, bridge, d, b.h - 1.9, 0); // its cap
+      const d = (len * (k + 0.5)) / (n + 1), tall = b.h + 5;
+      for (const sd of [-1, 1]) part(new THREE.CylinderGeometry(0.75, 0.95, tall, 10), conc, bridge, d, b.h - 1.9 - tall / 2, sd * 2.2); // a pair of columns, footed well below the sand
+      part(new THREE.BoxGeometry(1.8, 1.0, wide * 0.86), shade, bridge, d, b.h - 2.2, 0); // and the cap across them
     }
     const byMat = new Map();
     for (const o of bridge.children.slice()) {
@@ -1023,7 +1027,8 @@ export function createMapView(canvas) {
       for (const g of list) g.dispose();
     }
     inked(bridge, 0.09);
-    bridge.position.set(b.x0, 0, -b.y);
+    bridge.position.set(b.x0, 0, -b.y0);
+    bridge.rotation.y = Math.atan2(b.y1 - b.y0, b.x1 - b.x0); // local +x runs along the deck
   }
 
   // Find a stretch of dry sand for them. Runs each time the coast changes.
