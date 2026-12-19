@@ -521,7 +521,7 @@
   function faceLen(r, s) {
     const d = s - r.sC;
     if (d >= 0) return r.Ymax * (0.5 + 0.5 * Math.exp(-d / r.Lsh));
-    return r.Ymax * 0.85 * clamp(1 + d / (2 * r.Lsh), 0.5, 1);
+    return r.Ymax * (0.85 + 0.15 * Math.exp(d / 1.5)) * clamp(1 + d / (2 * r.Lsh), 0.5, 1); // eases down behind the curl, no step
   }
 
   function slopeAt(r, d, u) {
@@ -597,8 +597,14 @@
     r.sC += r.Vp * sect * dt;
 
     const turn = 2.8;
-    if (inp.up) r.th += turn * dt;
-    if (inp.down) r.th -= turn * dt;
+    if (r.world) {
+      // a rail takes a moment to bite: the turn eases in and out rather than switching on
+      r.turnV = (r.turnV || 0) + (((inp.up ? 1 : 0) - (inp.down ? 1 : 0)) * turn * 0.8 - (r.turnV || 0)) * Math.min(1, dt * 9);
+      r.th += r.turnV * dt;
+    } else {
+      if (inp.up) r.th += turn * dt;
+      if (inp.down) r.th -= turn * dt;
+    }
     r.th += (rand() - 0.5) * 2 * r.chop * 0.9 * Math.sqrt(dt);
     r.th = clamp(r.th, -1.4, 1.25);
 
@@ -742,7 +748,10 @@
     // How far ahead of the curl are you? The wave is broken where brk > 1, so along the crest
     // the distance to that line is how far brk is short of 1 over how fast it changes.
     const brk = cond.steep, gb = (brkAt(sim, r.n, cx + ex * 5, cy + ey * 5) - brkAt(sim, r.n, cx - ex * 5, cy - ey * 5)) / 10;
-    const d = clamp((1 - brk) / Math.max(Math.abs(gb), 0.012), -12, 60);
+    // Read off a 2.5 m grid by differences, this is jumpy, and everything hangs off it. Ease it.
+    const dRaw = clamp((1 - brk) / Math.max(Math.abs(gb), 0.012), -12, 60);
+    r.curl = r.curl === undefined ? dRaw : r.curl + (dRaw - r.curl) * Math.min(1, dt * 5);
+    const d = r.curl;
     // the wave's vital statistics, eased toward what it is here
     const k = Math.min(1, dt * 4), Hb = Math.max(0.2, cond.Hb), barrel = clamp((cond.hollow - 0.35) / 0.65, 0, 1);
     r.Hb += (Hb - r.Hb) * k;
@@ -760,11 +769,12 @@
     r.cx = cx + ex * r.vs * dt;
     r.cy = cy + ey * r.vs * dt;
     const fw = 1.1 + (0.38 - 1.1) * sstep(0.45, 1.0, brk);
-    r.faceW = Math.min(25, ((fw + 0.1) / 6.2832) * cT * (6.2832 / sim.sw1.w)); // the cap is for the map's edge, where the field goes strange
+    const fwNow = Math.min(25, ((fw + 0.1) / 6.2832) * cT * (6.2832 / sim.sw1.w)); // the cap is for the map's edge, where the field goes strange
+    r.faceW += (fwNow - r.faceW) * Math.min(1, dt * 3);
     const off = (1 - r.u) * r.faceW;
     r.wx = r.cx + dx * off;
     r.wy = r.cy + dy * off;
-    Object.assign(r, { dirx: dx, diry: dy, ex, ey, steep: brk, curl: d });
+    Object.assign(r, { dirx: dx, diry: dy, ex, ey, steep: brk });
     if (r.over) {
       // caught by the foam with the wave also breaking well ahead of you: that was a closeout
       if (r.over === 'foam' && brkAt(sim, r.n, cx + ex * 18, cy + ey * 18) > 1.02) {

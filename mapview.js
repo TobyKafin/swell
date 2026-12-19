@@ -899,7 +899,7 @@ export function createMapView(canvas) {
   inked(rig, 0.03);
   surfer.scale.setScalar(BIG);
   scene.add(surfer);
-  let pose = 0, stroke = 0, stand = 0, face = Math.PI / 2;
+  let pose = 0, stroke = 0, stand = 0, pitchS = 0, rollS = 0, face = Math.PI / 2;
   // x, y in meters. lift = water height there. heading = radians in the map plane.
   // paddling = lying down and stroking, otherwise sitting up and waiting.
   // prone: lying on the board ready to go, whether or not the arms are working
@@ -927,9 +927,15 @@ export function createMapView(canvas) {
     dhead.rotation.z = 0.06 * Math.sin(t * 0.8);
     const up = stand, sit = (1 - pose) * (1 - up), lie = pose * (1 - up);
     const bank = riding ? riding.bank : 0, crouch = riding ? riding.crouch : 0, wipe = riding ? riding.wipe || 0 : 0;
-    rig.rotation.z = 0.16 * sit + 0.03 * Math.sin(t * 1.7) * (1 - up) + wipe * 5;
-    rig.rotation.x = 0.05 * Math.sin(t * 1.3) * (1 - up) + bank * up + wipe * 7;
-    rig.position.y = -Math.min(1.2, wipe * 1.5);
+    // riding, the board lies on the face: nose up or down with the slope, and rolled to it
+    const kk = Math.min(1, dt * 12);
+    pitchS += ((riding ? riding.pitch || 0 : 0) - pitchS) * kk;
+    rollS += ((riding ? (riding.roll || 0) + bank : 0) - rollS) * kk;
+    rig.rotation.z = 0.16 * sit + 0.03 * Math.sin(t * 1.7) * (1 - up) + pitchS * up + wipe * 5;
+    rig.rotation.x = 0.05 * Math.sin(t * 1.3) * (1 - up) + rollS * up + wipe * 7;
+    rig.position.y = 0.06 * up - Math.min(1.2, wipe * 1.5);
+    // the rider leans back against the tilt of the board to stay over their feet
+    hips.rotation.x = -rollS * 0.6 * up;
     // Standing: side-on to the board, knees bent, one foot forward, arms out for balance.
     const hipY = 0.12 + up * (0.62 - 0.2 * crouch);
     hips.position.y = hipY;

@@ -343,7 +343,7 @@ import { createMapView } from './mapview.js';
   }
   // The ride camera: out in front of the surfer and toward the beach, looking back at them and the curl.
   let rideSnap = false;
-  const rcam = { x: 0, y: 0, h: 3, lx: 0, ly: 0, lh: 1 };
+  const rcam = { x: 0, y: 0, h: 3, lx: 0, ly: 0, lh: 1 }, rdraw = { x: 0, y: 0, t0: null };
   function rideCam(dt) {
     const r = ride, k = r.Hb, vex = mapView.vex();
     const a = 4.5 + 2.2 * k, b = 6 + 3 * k;
@@ -372,9 +372,21 @@ import { createMapView } from './mapview.js';
     // You stand up out in front of the wall and it comes to you: for the first moment, glide
     // from where you stood up to where the ride has you.
     const g = clamp(r.t / 0.8, 0, 1), e = g * g * (3 - 2 * g);
-    const sx = r.x0 + (r.wx - r.x0) * e, sy = r.y0 + (r.wy - r.y0) * e;
-    mapView.setSurfer(sx, sy, S.sample(sim.h, sx, sy) > 0 ? waterLift(sx, sy) : 0, Math.atan2(hy, hx), false, clock, dt, false,
-      { bank: -r.sign * clamp(r.th, -1, 1) * 0.35, crouch: r.inBarrel ? 1 : clamp(1.2 - r.q / Math.max(r.c, 1), 0, 0.6), wipe });
+    const tx = r.x0 + (r.wx - r.x0) * e, ty = r.y0 + (r.wy - r.y0) * e;
+    // and take the last of the jitter out of where the figure is drawn
+    const f = rdraw.t0 === r ? Math.min(1, dt * 16) : 1;
+    rdraw.t0 = r;
+    rdraw.x += (tx - rdraw.x) * f;
+    rdraw.y += (ty - rdraw.y) * f;
+    const sx = rdraw.x, sy = rdraw.y, vex = mapView.vex();
+    // The board lies on the water. Measure the slope of the face under it, nose to tail and
+    // rail to rail, and tip the board to match, or it floats level and cuts through the wave.
+    const hn = Math.hypot(hx, hy) || 1, ux = hx / hn, uy = hy / hn;
+    const wet = (x, y) => (S.sample(sim.h, x, y) > 0 ? waterLift(x, y) * vex : 0);
+    const pitch = Math.atan2(wet(sx + ux * 0.9, sy + uy * 0.9) - wet(sx - ux * 0.9, sy - uy * 0.9), 1.8);
+    const roll = Math.atan2(wet(sx - uy * 0.5, sy + ux * 0.5) - wet(sx + uy * 0.5, sy - ux * 0.5), 1.0); // left rail over right rail
+    mapView.setSurfer(sx, sy, wet(sx, sy) / vex, Math.atan2(hy, hx), false, clock, dt, false,
+      { pitch: clamp(pitch, -1, 1), roll: clamp(roll, -1, 1), bank: -r.sign * clamp(r.turnV || 0, -2.5, 2.5) * 0.1, crouch: r.inBarrel ? 1 : clamp(1.2 - r.q / Math.max(r.c, 1), 0, 0.6), wipe });
     mapView.render(clock);
   }
   function startRide(c, d0) {
