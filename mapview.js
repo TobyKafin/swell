@@ -279,15 +279,18 @@ void main() {
   // gullies and cracks running down the face
   stone = mix(stone, INK, cut(0.68, fbm(vec2(dot(w, vec2(0.7, 0.7)) * 0.8, up * 1.2))) * 0.5);
   // green spilling over the lip
-  stone = mix(stone, vec3(0.30, 0.42, 0.20), cut(0.52, fbm(w * 0.07 + 2.0)) * cut(0.62 + 0.3 * (fbm(w * 0.4) - 0.5), up));
+  stone = mix(stone, vec3(0.46, 0.44, 0.22), cut(0.60, fbm(w * 0.07 + 2.0)) * cut(0.62 + 0.3 * (fbm(w * 0.4) - 0.5), up));
   float face = cut(0.13, steep) * cut(1.3, el) * (1.0 - cut(1.04, up));
   col = mix(col, stone, face);
   // rock lying at the foot of it
   float rub = smoothstep(0.55, 1.2, -h + max(0.0, -w.y) * 0.03) * max(0.0, fbm(w * 0.22 + 17.0) - 0.47);
   col = mix(col, darkR, cut(0.012, rub) * (1.0 - face) * (1.0 - cut(0.5, up)));
   // the top: gold prairie, green patches, dark scrub
-  vec3 veg = mix(vec3(0.86, 0.72, 0.34), vec3(0.52, 0.62, 0.30), cut(0.5, fbm(w * 0.035 + 1.7)));
-  veg = mix(veg, vec3(0.16, 0.30, 0.20), cut(0.56, fbm(w * 0.02 + 30.0)));
+  // dry grass: gold, with tawny and yellow-brown patches. Green only in the shade of the stands.
+  vec3 veg = mix(vec3(0.88, 0.72, 0.34), vec3(0.74, 0.57, 0.27), cut(0.5, fbm(w * 0.035 + 1.7)));
+  veg = mix(veg, vec3(0.60, 0.45, 0.22), cut(0.56, fbm(w * 0.02 + 30.0)));
+  veg = mix(veg, vec3(0.93, 0.80, 0.45), cut(0.62, fbm(w * 0.06 + 50.0))); // bleached patches
+  veg = mix(veg, vec3(0.33, 0.36, 0.19), cut(0.63, fbm(w * 0.02 + 30.0)));
   veg *= mix(0.86, 1.0, smoothstep(0.30, 0.50, dot(normalize(vSmooth), uSun))); // hills get a soft shadow side
   // Hollows are darker and crowns lighter, in steps, so the top of one hill
   // stands out against the flank of the hill behind it.
