@@ -622,6 +622,7 @@ export function createMapView(canvas) {
     }
   }
   const lipPt = [0, 0, 0, 0, 0, 0, 0, 0];
+  let lipWas = 1e9; // rings sent last frame; the first upload sends everything
   function updateLips(time) {
     const sim = lastSim;
     let ns = 0;
@@ -658,7 +659,15 @@ export function createMapView(canvas) {
           ns++;
         }
       }
-      lipGeo.attributes.position.needsUpdate = lipGeo.attributes.aRad.needsUpdate = lipGeo.attributes.aInfo.needsUpdate = true;
+      // send the chip only the rings in use (or that were in use last time), not the whole 3 MB
+      const nv = Math.max(ns, lipWas) * LIP_V;
+      lipWas = ns;
+      for (const [name, size] of [['position', 3], ['aRad', 3], ['aInfo', 4]]) {
+        const at = lipGeo.attributes[name];
+        at.clearUpdateRanges();
+        at.addUpdateRange(0, nv * size);
+        at.needsUpdate = true;
+      }
     }
     lipGeo.setDrawRange(0, ns * LIP_J * 6);
   }
@@ -1137,6 +1146,7 @@ export function createMapView(canvas) {
   }
   const viewInfo = () => cur; // where the camera is, and how zoomed in it is
 
+  let landKey = null;
   function setSim(sim) {
     const N = NX * NY, a = sim.sw1, b = sim.sw2;
     for (let k = 0; k < N; k++) {
@@ -1150,7 +1160,14 @@ export function createMapView(canvas) {
       dataB[k * 4 + 3] = sim.rock[k];
     }
     tA.needsUpdate = tB.needsUpdate = true;
-    plantTrees();
+    // Trees only care where the land and the rocks are. Planting means asking the chip and
+    // waiting for its answer, so it is not done again for a change of swell, wind or tide.
+    let land = 7;
+    for (let k = 0; k < N; k++) land = (Math.imul(land, 31) + (sim.h[k] <= 0 ? Math.round(sim.h[k] * 100) : 9973) + Math.round(sim.rock[k] * 50)) | 0;
+    if (land !== landKey) {
+      landKey = land;
+      plantTrees();
+    }
     U.uW1.value = a.w;
     U.uOut1.value.set(a.out[0], a.out[1]);
     U.uW2.value = b ? b.w : 1;
@@ -1207,7 +1224,8 @@ export function createMapView(canvas) {
   // timer (headless Chrome, some browsers) nothing changes and the picture stays full size.
   const gl = renderer.getContext();
   const timerExt = gl.createQuery ? gl.getExtension('EXT_disjoint_timer_query_webgl2') : null;
-  let resScale = 1, gpuMs = 0, gpuN = 0, waiting = [];
+  const fixedRes = parseFloat(new URLSearchParams(window.location.search).get('res')) || 0;
+  let resScale = fixedRes || 1, gpuMs = 0, gpuN = 0, waiting = [];
   function adaptRes() {
     for (let i = waiting.length - 1; i >= 0; i--) {
       const q = waiting[i];
@@ -1220,6 +1238,7 @@ export function createMapView(canvas) {
       gl.deleteQuery(q);
       waiting.splice(i, 1);
     }
+    if (fixedRes) return; // debug, &res=0.5: hold the scale and just report the timing
     if (gpuN < 12) return; // let the average settle after every change
     let next = resScale;
     if (gpuMs > 14) next = Math.max(0.5, resScale * Math.max(0.6, Math.sqrt(11.5 / gpuMs)));

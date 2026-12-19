@@ -1,9 +1,8 @@
 // Swell game: controls, the lineup, and the HUD.
 // Physics and the swell simulation live in model.js. The map is painted by
-// mapview.js and the ride by ride3d.js. The 2D canvas here sits on top of both
+// mapview.js, the ride included. The 2D canvas here sits on top
 // and only carries handles, markers, the score and messages.
 import './model.js';
-import { createRideView } from './ride3d.js';
 import { createMapView } from './mapview.js';
 
 (function () {
@@ -14,7 +13,6 @@ import { createMapView } from './mapview.js';
   const $ = (id) => document.getElementById(id);
   const canvas = $('view');
   const ctx = canvas.getContext('2d');
-  const view3d = createRideView($('view3d'));
   const mapView = createMapView($('viewmap'));
   const params = new URLSearchParams(window.location.search);
   const AUTO = params.has('auto'); // debug: skip the lineup and let an autopilot surf
@@ -30,7 +28,6 @@ import { createMapView } from './mapview.js';
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    view3d.resize(W, H);
     mapView.resize(W, H);
   }
   window.addEventListener('resize', resize);
@@ -127,6 +124,7 @@ import { createMapView } from './mapview.js';
       // Not mid-ride: the ride is on the old sea, and the picture would be of the new one.
       if (mode !== 'lineup') return b.blur();
       const name = b.getAttribute('data-preset');
+      rideSign = 0; // a new sea: forget which way the last ride peeled
       activePreset = name === 'dice' ? null : { b, js: null };
       if (name === 'dice') {
         const R = Math.random;
@@ -215,7 +213,7 @@ import { createMapView } from './mapview.js';
   } catch (e) { /* private mode. fine. */ }
   const session = { score: 0, waves: 0, wipeouts: 0 };
   let mode = 'lineup'; // lineup | ride | wipeout | summary
-  let ride = null, rideCond = null, fx = null, summary = null, wipeT = 0;
+  let ride = null, rideSign = 0, fx = null, summary = null, wipeT = 0;
   let clock = 0;
 
   // ---- Lineup ----------------------------------------------------------------------
@@ -262,7 +260,7 @@ import { createMapView } from './mapview.js';
   if (params.get('stance')) goofy = params.get('stance') !== 'regular';
   mapView.setStance(goofy);
   let tubeNow = 0; // how hollow the shader is drawing barrels right now
-  const nearView = () => surfView || (mode !== 'lineup' && ride && ride.world);
+  const nearView = () => surfView || (mode !== 'lineup' && !!ride);
   function waterLift(x, y) {
     const a = sim.sw1, ph = a.w * (clock - S.sample(a.T, x, y));
     const n = Math.round(ph / 6.2832), loc = ph - n * 6.2832;
@@ -396,8 +394,8 @@ import { createMapView } from './mapview.js';
   // Up and riding, on the wave that is actually under you, in the cove you are actually in.
   function startRideWorld(p) {
     ride = S.createRideWorld(sim, p.n, me.x, me.y, clock, Math.random, p.u);
-    rideCond = { peelSign: ride.sign };
-    fx = { trail: [], floats: [], barrelGlow: 0 };
+    rideSign = ride.sign;
+    fx = { floats: [], barrelGlow: 0 };
     rideSnap = true;
     mode = 'ride';
   }
@@ -465,15 +463,6 @@ import { createMapView } from './mapview.js';
     mapView.setSurfer(sx, sy, floatH / vex, Math.atan2(hy, hx), false, clock, dt, false,
       { along: [r.ex, r.ey], tube: tubeNow, pitch: pitch * (1 - 0.7 * tb), roll: roll * (1 - 0.7 * tb), bank: -r.sign * clamp(r.turnV || 0, -2.5, 2.5) * 0.1, crouch: r.inBarrel ? 1 : clamp(1.2 - r.q / Math.max(r.c, 1), 0, 0.6), wipe });
     mapView.render(clock);
-  }
-  function startRide(c, d0) {
-    rideCond = c;
-    ride = S.createRide(c, 1, d0, Math.random);
-    fx = { trail: [], floats: [], barrelGlow: 0 };
-    view3d.start(ride, c);
-    // the 3D view always draws a wave peeling to the right. For a left, flip the picture.
-    $('view3d').style.transform = c.peelSign < 0 ? 'scaleX(-1)' : '';
-    mode = 'ride';
   }
   function onSpace() {
     if (mode === 'lineup') tryCatch();
@@ -865,7 +854,8 @@ import { createMapView } from './mapview.js';
 
     const f = forecast(me.x, me.y, 5);
     // in the water the forecast sits up top beside the gauges, out of the surfer's way
-    const bx = surfView ? W / 2 + 46 : ux + 26 > W - 190 ? ux - 202 : ux + 26, by = surfView ? 18 : clamp(uy + 22, 70, H - 70);
+    const bx = surfView ? W / 2 + 46 : ux + 26 > W - 190 ? ux - 202 : ux + 26, by0 = surfView ? 18 : clamp(uy + 22, 70, H - 70);
+    const by = !surfView && bx + 176 > W - 190 && by0 < 132 ? 132 : by0; // keep clear of the compass in the corner
     panel(bx, by, 176, 58);
     const next = f.waves[0];
     const state = next.steep > 1.06 ? ['already whitewater', '#ff9d8a'] : next.steep < 0.72 ? ['too soft here', '#b9d5d9'] : ['takeoff zone', '#8ff0b2'];
@@ -973,21 +963,19 @@ import { createMapView } from './mapview.js';
   function stepRideMode(dt, at) {
     const r = ride;
     // on the real wave, either key that points back at the curl is the brake
-    let inp = { up: kUp(), down: kDown(), stall: r.world ? kLeft() || kRight() : kLeft() };
+    let inp = { up: kUp(), down: kDown(), stall: kLeft() || kRight() };
     if (AUTO) {
       const Yf = S.faceLen(r, r.s);
       const want = (0.55 + 0.3 * Math.sin(r.t * 1.6) - r.y / Yf) * Yf * 2.5;
       const vy = r.c + r.q * Math.sin(r.th);
-      inp = { up: vy < want - 0.2, down: vy > want + 0.2, stall: r.world && r.curl > (params.get('tube') ? 2.5 : 14) }; // &tube: debug, sit in the pocket
+      inp = { up: vy < want - 0.2, down: vy > want + 0.2, stall: r.curl > (params.get('tube') ? 2.5 : 14) }; // &tube: debug, sit in the pocket
     }
-    const ev = r.world ? S.stepRideWorld(r, dt, inp, Math.random, at) : S.stepRide(r, dt, inp, Math.random);
+    const ev = S.stepRideWorld(r, dt, inp, Math.random, at);
     for (const e of ev) {
       if (e.type === 'turn') fx.floats.push({ text: e.label + ' +' + e.pts, s: r.s, y: r.y, wx: r.wx, wy: r.wy, t: 0 });
       else if (e.type === 'barrel') fx.floats.push({ text: 'Barrel!', s: r.s, y: r.y, wx: r.wx, wy: r.wy, t: 0 });
       else if (e.type === 'end') endRide(e.reason);
     }
-    fx.trail.push({ s: r.s, y: r.y, t: 0 });
-    if (fx.trail.length > 90) fx.trail.shift();
   }
 
   function endRide(reason) {
@@ -1034,10 +1022,6 @@ import { createMapView } from './mapview.js';
 
   function stepFx(dt) {
     const r = ride;
-    for (const p of fx.trail) {
-      p.y += r.c * dt;
-      p.t += dt;
-    }
     for (const f of fx.floats) f.t += dt;
     fx.floats = fx.floats.filter((f) => f.t < 1.6);
     fx.barrelGlow += ((r.inBarrel ? 1 : 0) - fx.barrelGlow) * Math.min(1, dt * 6);
@@ -1045,17 +1029,11 @@ import { createMapView } from './mapview.js';
 
   function drawRideHud() {
     const r = ride;
-    const flip = rideCond.peelSign < 0;
+    const flip = r.sign < 0;
     ctx.clearRect(0, 0, W, H);
     for (const f of fx.floats) {
-      let p;
-      if (r.world) {
-        const q = PJ(f.wx, f.wy);
-        p = { x: q[0], y: q[1] };
-      } else {
-        p = view3d.project(r, f.s, f.y, W, H);
-        if (flip) p.x = W - p.x;
-      }
+      const q = PJ(f.wx, f.wy), p = { x: q[0], y: q[1] };
+      if (!(p.x === p.x)) continue; // behind the camera
       ctx.globalAlpha = clamp(1.6 - f.t, 0, 1);
       hudText(f.text, clamp(p.x, 80, W - 80), clamp(p.y - 70 - f.t * 40, 60, H - 40), 20, '#fff3b0', 'center', true);
     }
@@ -1068,37 +1046,24 @@ import { createMapView } from './mapview.js';
     hudText(Math.round(r.score) + ' pts', 16, 74, 22, '#ffffff', 'left', true);
     hudText((r.q * 2.237).toFixed(0) + ' mph', 16, 96, 13, '#eaf7f8', 'left');
     hudText((r.Hb / S.FT).toFixed(1) + ' ft face, going ' + (flip ? 'left' : 'right'), 16, 114, 13, '#eaf7f8', 'left');
-    if (r.world) {
-      // Where you are on the face, foot to lip. The wave is hard to read from in front of it,
-      // so this says it plainly: the red cap is over the back, and you are the yellow mark.
-      const gh = Math.min(220, H * 0.36), gx = W - 34, gy = H / 2 - gh / 2, top = 1.15;
-      const at = (u) => gy + gh * (1 - clamp(u, 0, top) / top);
-      panel(gx - 30, gy - 24, 56, gh + 48);
-      hudText('lip', gx, gy - 8, 10, '#8fb3ba', 'center');
-      hudText('foot', gx, gy + gh + 16, 10, '#8fb3ba', 'center');
-      ctx.fillStyle = 'rgba(255,255,255,0.16)';
-      ctx.fillRect(gx - 4, gy, 8, gh);
-      ctx.fillStyle = 'rgba(143,240,178,0.75)'; // the fast part of the face
-      ctx.fillRect(gx - 4, at(0.9), 8, at(0.35) - at(0.9));
-      ctx.fillStyle = '#ff7d6a'; // over the back
-      ctx.fillRect(gx - 4, at(top), 8, at(1.0) - at(top));
-      ctx.fillStyle = '#ffd76a';
-      ctx.fillRect(gx - 12, at(r.u || 0) - 2, 24, 4);
-      if ((r.u || 0) > 0.97) hudText('going over the back: S', W / 2, H * 0.2, 18, '#ff9d8a', 'center', true);
-      const cd = r.curl || 0;
-      hudText(cd < 1 ? 'the curl is on you' : cd > 14 ? 'way out in front. Slow down: A or D' : 'curl ' + cd.toFixed(0) + ' m behind', 16, 132, 13, cd < 1 ? '#ff9d8a' : cd > 14 ? '#ffd76a' : '#8ff0b2', 'left');
-      return;
-    }
-    // progress: white is the curl, yellow is you
-    const bw = Math.min(360, W * 0.4), bx = W / 2 - bw / 2;
-    const at = (v) => (flip ? bx + bw * (1 - v) : bx + bw * v);
-    ctx.fillStyle = 'rgba(8,35,48,0.5)';
-    ctx.fillRect(bx, 18, bw, 8);
-    ctx.fillStyle = '#ffffff';
-    const cv = clamp(r.sC / r.len, 0, 1);
-    ctx.fillRect(Math.min(at(0), at(cv)), 18, bw * cv, 8);
+    // Where you are on the face, foot to lip. The wave is hard to read from in front of it,
+    // so this says it plainly: the red cap is over the back, and you are the yellow mark.
+    const gh = Math.min(220, H * 0.36), gx = W - 34, gy = H / 2 - gh / 2, top = 1.15;
+    const at = (u) => gy + gh * (1 - clamp(u, 0, top) / top);
+    panel(gx - 30, gy - 24, 56, gh + 48);
+    hudText('lip', gx, gy - 8, 10, '#8fb3ba', 'center');
+    hudText('foot', gx, gy + gh + 16, 10, '#8fb3ba', 'center');
+    ctx.fillStyle = 'rgba(255,255,255,0.16)';
+    ctx.fillRect(gx - 4, gy, 8, gh);
+    ctx.fillStyle = 'rgba(143,240,178,0.75)'; // the fast part of the face
+    ctx.fillRect(gx - 4, at(0.9), 8, at(0.35) - at(0.9));
+    ctx.fillStyle = '#ff7d6a'; // over the back
+    ctx.fillRect(gx - 4, at(top), 8, at(1.0) - at(top));
     ctx.fillStyle = '#ffd76a';
-    ctx.fillRect(at(clamp(r.s / r.len, 0, 1)) - 2, 14, 4, 16);
+    ctx.fillRect(gx - 12, at(r.u || 0) - 2, 24, 4);
+    if ((r.u || 0) > 0.97) hudText('going over the back: S', W / 2, H * 0.2, 18, '#ff9d8a', 'center', true);
+    const cd = r.curl || 0;
+    hudText(cd < 1 ? 'the curl is on you' : cd > 14 ? 'way out in front. Slow down: A or D' : 'curl ' + cd.toFixed(0) + ' m behind', 16, 132, 13, cd < 1 ? '#ff9d8a' : cd > 14 ? '#ffd76a' : '#8ff0b2', 'left');
   }
 
   // ---- Shared drawing ---------------------------------------------------------------------
@@ -1232,7 +1197,7 @@ import { createMapView } from './mapview.js';
     }
     bar.hidden = !KEYS[hints].length;
   }
-  let last = 0, shown = '';
+  let last = 0, simAt = -1e9;
   let fpsEl = null, fpsSum = 0, fpsN = 0, fpsMax = 0;
   if (params.has('fps')) {
     fpsEl = document.createElement('div');
@@ -1253,18 +1218,16 @@ import { createMapView } from './mapview.js';
     last = ts;
     clock += dt;
     if (mode !== shownMode) showMode();
-    const want = mode === 'lineup' || (ride && ride.world) ? 'map' : 'ride';
-    if (want !== shown) {
-      shown = want;
-      $('viewmap').style.visibility = want === 'map' ? 'visible' : 'hidden';
-      $('view3d').style.visibility = want === 'ride' ? 'visible' : 'hidden';
-    }
     if (mode === 'lineup') {
-      if (dirty) recompute();
+      // Dragging a slider or a dot asks for a new sea every frame. Fifteen a second is plenty.
+      if (dirty && ts - simAt > 66) {
+        simAt = ts;
+        recompute();
+      }
       stepLineup(dt);
       // In the water the waves are drawn as they are on a ride, with lines up the face. They
       // bend back toward whichever side the last ride peeled from, so nothing jumps at the pop-up.
-      const fl = (rideCond && rideCond.peelSign) || (spot && spot.peelSign) || 1;
+      const fl = rideSign || (spot && spot.peelSign) || 1;
       tubeNow = surfView && spot ? clamp((spot.hollow || 0) * 2, 0, 1) : 0;
       mapView.faceLines(surfView ? [-S.sample(sim.sw1.dy, me.x, me.y) * fl, S.sample(sim.sw1.dx, me.x, me.y) * fl] : null, tubeNow);
       mapView.setSurfer(me.x, me.y, mouse.drag && mouse.drag.type === 'me' ? 0.6 : waterLift(me.x, me.y), me.heading, me.paddling, clock, dt, surfView);
@@ -1279,17 +1242,11 @@ import { createMapView } from './mapview.js';
         if (mode === 'ride') stepRideMode(dt / 2, clock);
       } else if (mode === 'wipeout') {
         wipeT += dt;
-        if (!ride.world) ride.sC += ride.Vp * dt;
         if (wipeT > 1.3) mode = 'summary';
       }
       const live = mode === 'summary' ? 0 : dt;
       stepFx(live);
-      if (ride.world) drawRideWorld(dt);
-      else
-        view3d.render(ride, {
-          mode, wipeT, dt: live, clock, trail: fx.trail, barrel: fx.barrelGlow,
-          blow: Math.max(0, sim.offshore) * clamp(inputs.windKt / 20, 0, 1),
-        });
+      drawRideWorld(dt);
       drawRideHud();
       if (mode === 'summary') drawSummary();
     }
