@@ -532,6 +532,7 @@ import { createMapView } from './mapview.js';
     const ddx = rcam.lx - rcam.x, ddy = rcam.ly - rcam.y, flat = Math.hypot(ddx, ddy) || 1;
     mapView.setView((Math.atan2(rcam.h - rcam.lh, flat) * 180) / Math.PI, (Math.atan2(ddx, ddy) * 180) / Math.PI, 0, { x: rcam.x, y: rcam.y, h: rcam.h });
   }
+  const DBG_BANK = parseFloat(params.get('bank')) || 0; // &bank=0.2: hold the board banked, for a screenshot
   let sprayBurst = 0; // a snap just happened: throw a fan of spray off the top
   function drawRideWorld(dt) {
     const r = ride;
@@ -568,8 +569,11 @@ import { createMapView } from './mapview.js';
     // (in the barrel the back wall is a foot away and must not count as water under a rail)
     const tb = r.tube || 0;
     const floatH = hC + (Math.max(hC, hN - tp, hT + tp, hL - tr, hR + tr) - hC) * (1 - tb) + 0.08 * big;
+    // Legs: folded up through a turn at the bottom of the wave, where the board is loaded, and
+    // pushed out straight through one at the top, where it is thrown round.
+    const turnAmt = clamp(Math.abs(r.turnV || 0) / 1.6, 0, 1);
     mapView.setSurfer(sx, sy, floatH / vex, Math.atan2(hy, hx), false, clock, dt, false,
-      { along: [r.ex, r.ey], tube: tubeNow, pitch: pitch * (1 - 0.7 * tb), roll: roll * (1 - 0.7 * tb), bank: -r.sign * clamp(r.turnV || 0, -2.5, 2.5) * 0.1, speed: mode === 'ride' ? r.q : 0, burst: (sprayBurst && (sprayBurst = 0, 55)) || 0, crouch: r.inBarrel ? 1 : clamp(1.2 - r.q / Math.max(r.c, 1), 0, 0.6), wipe,
+      { along: [r.ex, r.ey], tube: tubeNow, pitch: pitch * (1 - 0.7 * tb), roll: roll * (1 - 0.7 * tb), bank: DBG_BANK || -r.sign * clamp(r.turnV || 0, -2.5, 2.5) * 0.1, speed: mode === 'ride' ? r.q : 0, wv: [r.dirx * r.c, r.diry * r.c], burst: (sprayBurst && (sprayBurst = 0, 55)) || 0, crouch: r.inBarrel ? 1 : clamp(clamp(1.2 - r.q / Math.max(r.c, 1), 0, 0.6) + turnAmt * (0.6 * clamp(1 - 1.5 * (r.u || 0), 0, 1) - 0.45 * clamp(((r.u || 0) - 0.55) / 0.35, 0, 1)), -0.25, 1), wipe,
         cover: Math.max(r.tube || 0, clamp(((r.roof || 0) - 0.2) / 0.5, 0, 1)) }); // the ribbon hangs over them long before it is a roof, and still does for a moment on the way out
     mapView.render(clock);
   }

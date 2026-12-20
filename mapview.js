@@ -1154,6 +1154,50 @@ export function createMapView(canvas) {
     }
     sprayMesh.instanceMatrix.needsUpdate = true;
   }
+  // ---- The wake: the white track the board leaves on the face. A ribbon of the last second of
+  // where the tail has been, laid flat to the water as the board was when it passed, and carried
+  // along with the wave so it stays on the face it was drawn on. Wide where the board was turning.
+  const NWAKE = 34, wakePts = [], wakeGeo = new THREE.BufferGeometry(), wakePos = new Float32Array(NWAKE * 2 * 3), wakeIdx = [];
+  for (let i = 0; i < NWAKE - 1; i++) wakeIdx.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2);
+  wakeGeo.setAttribute('position', new THREE.BufferAttribute(wakePos, 3).setUsage(THREE.DynamicDrawUsage));
+  wakeGeo.setIndex(wakeIdx);
+  const wakeMesh = new THREE.Mesh(wakeGeo, new THREE.MeshBasicMaterial({ color: 0xf6fbff, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -60 }));
+  wakeMesh.frustumCulled = false;
+  if (new URLSearchParams(window.location.search).get('wakedbg') !== null) wakeMesh.material.depthTest = false, (wakeMesh.renderOrder = 9), (window.__wake = { wakePts, wakeMesh });
+  scene.add(wakeMesh);
+  const wakeA = new THREE.Vector3(), wakeN = new THREE.Vector3(), wakeD = new THREE.Vector3(), wakeS = new THREE.Vector3();
+  let wakeT = 0;
+  function stepWake(dt, riding, on) {
+    const k = surfer.scale.x, SPAN = 1.1;
+    for (const p of wakePts) {
+      p.age += dt;
+      if (riding && riding.wv) p.x += riding.wv[0] * dt, p.z -= riding.wv[1] * dt; // with the wave
+    }
+    while (wakePts.length && wakePts[0].age > SPAN) wakePts.shift();
+    wakeT -= dt;
+    if (on && wakeT <= 0) {
+      wakeT = SPAN / (NWAKE - 2);
+      rig.updateWorldMatrix(true, false);
+      wakeA.set(-1.05, 0.03, 0).applyMatrix4(rig.matrixWorld);
+      wakeN.set(0, 1, 0).transformDirection(rig.matrixWorld);
+      wakePts.push({ x: wakeA.x, y: wakeA.y, z: wakeA.z, nx: wakeN.x, ny: wakeN.y, nz: wakeN.z, age: 0, w: (0.24 + 0.5 * Math.min(1, Math.abs(riding.bank) / 0.16)) * Math.min(1, (riding.speed || 0) / 5) });
+      if (wakePts.length > NWAKE) wakePts.shift();
+    }
+    if (!on && !wakePts.length) { wakeMesh.visible = false; return; }
+    wakeMesh.visible = true;
+    const n = wakePts.length, up = 0.13 * k; // held a hand's width off the face: the board rides a little proud of the water, and its track must not sink into it
+    for (let i = 0; i < NWAKE; i++) {
+      const p = wakePts[Math.min(i, n - 1)] || { x: 0, y: -99, z: 0, nx: 0, ny: 1, nz: 0, age: SPAN, w: 0 };
+      const a = wakePts[Math.max(0, Math.min(i, n - 1) - 1)] || p, b = wakePts[Math.min(n - 1, i + 1)] || p;
+      wakeD.set(b.x - a.x, b.y - a.y, b.z - a.z);
+      wakeS.crossVectors(wakeD, wakeN.set(p.nx, p.ny, p.nz)).normalize();
+      // newest at the end of the list: narrow at the board, widest a little way back, gone at the old end
+      const f = p.age / SPAN, hw = i >= n ? 0 : p.w * k * Math.min(1, f * 6 + 0.25) * (1 - f) * 1.3;
+      wakePos[i * 6] = p.x + wakeS.x * hw + p.nx * up; wakePos[i * 6 + 1] = p.y + wakeS.y * hw + p.ny * up; wakePos[i * 6 + 2] = p.z + wakeS.z * hw + p.nz * up;
+      wakePos[i * 6 + 3] = p.x - wakeS.x * hw + p.nx * up; wakePos[i * 6 + 4] = p.y - wakeS.y * hw + p.ny * up; wakePos[i * 6 + 5] = p.z - wakeS.z * hw + p.nz * up;
+    }
+    wakeGeo.attributes.position.needsUpdate = true;
+  }
   // dive: 0, or how far through a duck dive they are, up to 1
   function setSurfer(x, y, lift, heading, paddling, t, dt, prone, riding, dive) {
     dive = dive || 0;
@@ -1212,6 +1256,7 @@ export function createMapView(canvas) {
     const fi = goofy ? 1 : 0; // which leg and arm are the front ones (0 is the left)
     const cr = crouchS, deck = 0.14, sway = Math.sin(t * 2.3) * 0.015;
     const tw = 0.6 - bankS * 0.8; // chest opened toward the nose, more when turning that way
+    const lead = Math.max(-1, Math.min(1, bankS / 0.2)); // which way the turn goes across the board (+ is toward +z), and how hard
     const P = mix3([-0.2, 0.2, 0], [-0.35, 0.17, 0], [-0.3, deck + 0.69 - 0.3 * cr + sway, g * (-0.06 - 0.25 * bankS)]);
     const Uu = norm(mix3([0.12, 1, 0], [1, 0.24 + 0.05 * stroke + 0.28 * dvPush, 0], [0.16, 1, g * (0.4 + 0.5 * cr + 0.5 * bankS)]));
     let A = mix3([0, 0, 1], [0, 0, 1], [-g * Math.cos(tw), 0, Math.sin(tw)]);
@@ -1234,7 +1279,9 @@ export function createMapView(canvas) {
       if (dive) lieH = [rest[0] + 0.16, 0.1, s * 0.27]; // both hands on the rails, up by the shoulders
       // Standing: the front arm points down the line, the back arm is out behind for balance.
       // Both drop in a crouch and swing against a turn.
-      const upH = front ? [Sh[0] + 0.5, Sh[1] - 0.06 - 0.12 * cr, Sh[2] + g * (0.08 - 0.5 * bankS)] : [Sh[0] - 0.46, Sh[1] + 0.06 - 0.2 * cr, Sh[2] + g * (0.12 - 0.5 * bankS)];
+      // In a turn the front arm reaches round into it and the back arm comes up and out the
+      // other way: the arms go first, the shoulders follow, and the board comes round after them.
+      const upH = front ? [Sh[0] + 0.5 - 0.14 * Math.abs(lead), Sh[1] - 0.06 - 0.12 * cr - 0.06 * Math.abs(lead), Sh[2] + g * 0.08 + 0.5 * lead] : [Sh[0] - 0.46 + 0.1 * Math.abs(lead), Sh[1] + 0.06 - 0.2 * cr + 0.22 * Math.abs(lead), Sh[2] + g * 0.12 - 0.34 * lead];
       const hand = mix3([0.24, 0.14, s * 0.14], lieH, upH);
       const epole = mix3([-0.4, -0.3, s], [0, 1, s], [0, -1, -g * 0.5]);
       const [elbow, hend] = ik(Sh, hand, 0.29, 0.27, epole);
@@ -1254,7 +1301,7 @@ export function createMapView(canvas) {
     const Hd = add(P, mul(Uu, 0.78));
     // the head looks where they are going, chin up when lying down
     head.position.set(Hd[0] + 0.03 * lie, Hd[1] + 0.07 * lie, Hd[2]);
-    head.rotation.set(0, 0, 0.25 * lie - 0.1 * up * cr);
+    head.rotation.set(0, -0.5 * lead * up, 0.25 * lie - 0.1 * up * cr); // and the head looks into the turn first of all
     // spray: a ring where a dive goes under and where it comes up
     if (dive && !wasDive) spray(22, [0.5, 0.1, 0], [0.8, 2.0, 0.01], 1.5, 0.035), spray(10, [0.9, 0.1, 0], [1.6, 1.2, 0.01], 2.2, 0.03);
     if (!dive && wasDive) spray(16, [0.6, 0.1, 0], [1.0, 1.8, 0.01], 1.8, 0.035);
@@ -1271,6 +1318,7 @@ export function createMapView(canvas) {
       if (riding.burst) spray(Math.min(70, riding.burst), [-0.6, 0.1, side * 0.25], [-2.5, 5.5, side * 5], 0.7, 0.11);
     }
     stepSpray(dt);
+    stepWake(dt, riding, !!riding && !wipe && (riding.speed || 0) > 1 && (riding.tube || 0) < 0.5);
     function mix3(a, b, c) { return [a[0] * sit + b[0] * lie + c[0] * up, a[1] * sit + b[1] * lie + c[1] * up, a[2] * sit + b[2] * lie + c[2] * up]; }
   }
   // Small vector sums, and the one bit of real work: given where a limb starts and where its end
