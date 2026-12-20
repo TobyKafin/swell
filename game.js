@@ -456,6 +456,7 @@ import { createMapView } from './mapview.js';
     late: 'Too late. It slid out from under you.',
     slow: 'Not enough speed toward the beach. Point at it and start paddling sooner.',
   };
+  const DBG_DIVE = parseFloat(params.get('dive')) || 0; // &dive=0.3: hold a duck dive at that point, for a screenshot
   const DIVE_SECS = 1.1, DIVE_REST = 0.9; // how long a duck dive keeps you under, and the breath before the next
   function tryCatch() {
     if (!surfView) {
@@ -531,6 +532,7 @@ import { createMapView } from './mapview.js';
     const ddx = rcam.lx - rcam.x, ddy = rcam.ly - rcam.y, flat = Math.hypot(ddx, ddy) || 1;
     mapView.setView((Math.atan2(rcam.h - rcam.lh, flat) * 180) / Math.PI, (Math.atan2(ddx, ddy) * 180) / Math.PI, 0, { x: rcam.x, y: rcam.y, h: rcam.h });
   }
+  let sprayBurst = 0; // a snap just happened: throw a fan of spray off the top
   function drawRideWorld(dt) {
     const r = ride;
     tubeNow = clamp(r.hollow * 2, 0, 1);
@@ -567,7 +569,7 @@ import { createMapView } from './mapview.js';
     const tb = r.tube || 0;
     const floatH = hC + (Math.max(hC, hN - tp, hT + tp, hL - tr, hR + tr) - hC) * (1 - tb) + 0.08 * big;
     mapView.setSurfer(sx, sy, floatH / vex, Math.atan2(hy, hx), false, clock, dt, false,
-      { along: [r.ex, r.ey], tube: tubeNow, pitch: pitch * (1 - 0.7 * tb), roll: roll * (1 - 0.7 * tb), bank: -r.sign * clamp(r.turnV || 0, -2.5, 2.5) * 0.1, crouch: r.inBarrel ? 1 : clamp(1.2 - r.q / Math.max(r.c, 1), 0, 0.6), wipe,
+      { along: [r.ex, r.ey], tube: tubeNow, pitch: pitch * (1 - 0.7 * tb), roll: roll * (1 - 0.7 * tb), bank: -r.sign * clamp(r.turnV || 0, -2.5, 2.5) * 0.1, speed: mode === 'ride' ? r.q : 0, burst: (sprayBurst && (sprayBurst = 0, 55)) || 0, crouch: r.inBarrel ? 1 : clamp(1.2 - r.q / Math.max(r.c, 1), 0, 0.6), wipe,
         cover: Math.max(r.tube || 0, clamp(((r.roof || 0) - 0.2) / 0.5, 0, 1)) }); // the ribbon hangs over them long before it is a roof, and still does for a moment on the way out
     mapView.render(clock);
   }
@@ -1082,6 +1084,7 @@ import { createMapView } from './mapview.js';
     }
     const ev = S.stepRideWorld(r, dt, inp, Math.random, at);
     for (const e of ev) {
+      if (e.type === 'turn') sprayBurst = 1;
       if (e.type === 'turn') fx.floats.push({ text: e.label + ' +' + e.pts, s: r.s, y: r.y, wx: r.wx, wy: r.wy, t: 0 });
       else if (e.type === 'barrel') fx.floats.push({ text: 'Barrel!', s: r.s, y: r.y, wx: r.wx, wy: r.wy, t: 0 });
       else if (e.type === 'spat') fx.floats.push({ text: 'Spat out! +' + e.pts, s: r.s, y: r.y, wx: r.wx, wy: r.wy, t: 0 });
@@ -1345,7 +1348,7 @@ import { createMapView } from './mapview.js';
       const fl = rideSign || (spot && spot.peelSign) || 1;
       tubeNow = surfView && spot ? clamp((spot.hollow || 0) * 2, 0, 1) : 0;
       mapView.faceLines(surfView ? [-S.sample(sim.sw1.dy, me.x, me.y) * fl, S.sample(sim.sw1.dx, me.x, me.y) * fl] : null, tubeNow);
-      mapView.setSurfer(me.x, me.y, mouse.drag && mouse.drag.type === 'me' ? 0.6 : waterLift(me.x, me.y) - (me.dive > 0 ? 1.5 * Math.sin((Math.PI * me.dive) / DIVE_SECS) : 0), me.heading, me.paddling, clock, dt, surfView);
+      mapView.setSurfer(me.x, me.y, mouse.drag && mouse.drag.type === 'me' ? 0.6 : waterLift(me.x, me.y) - (me.dive > 0 ? 0.75 * Math.sin(Math.PI * Math.pow(1 - me.dive / DIVE_SECS, 0.8)) : 0), me.heading, me.paddling, clock, dt, surfView, null, me.dive > 0 ? clamp(1 - me.dive / DIVE_SECS, 0.001, 1) : DBG_DIVE);
       if (surfView) surfCam(dt);
       else stepCamAnim(dt);
       mapView.render(clock);

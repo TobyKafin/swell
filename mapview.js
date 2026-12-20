@@ -1110,7 +1110,54 @@ export function createMapView(canvas) {
   // a turn, crouch folds them down, wipe (seconds since it went wrong) sends them tumbling.
   let lines = null, lineTube = 0; // which way is along the crest, when the faces should be drawn with lines up them, and how hollow
   const faceLines = (e, tube) => { lines = e; lineTube = tube || 0; };
-  function setSurfer(x, y, lift, heading, paddling, t, dt, prone, riding) {
+  // ---- Spray. A pool of small white lumps, thrown and left to fall: off the rail in a turn,
+  // in a fan off the top of a snap, and in a ring where a duck dive goes under and comes up.
+  // Flat white and hard-edged, like the rest of the whitewater.
+  const NSPRAY = 260, sprayMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshBasicMaterial({ color: 0xf6fbff }), NSPRAY);
+  sprayMesh.frustumCulled = false;
+  sprayMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  scene.add(sprayMesh);
+  const sprayP = [], sprayM = new THREE.Matrix4(), sprayV = new THREE.Vector3(), sprayQ = new THREE.Quaternion(), sprayS = new THREE.Vector3();
+  for (let i = 0; i < NSPRAY; i++) sprayP.push({ x: 0, y: -99, z: 0, vx: 0, vy: 0, vz: 0, life: 0, span: 1, size: 0, floor: 0 });
+  let sprayNext = 0, sprayOwed = 0, wasDive = 0;
+  // from a point on the board (meters, +x the nose, +z the right rail... of the figure as built),
+  // thrown at about vel (same axes, m/s), n lumps, each a bit different
+  function spray(n, at, vel, spread, size) {
+    const k = surfer.scale.x;
+    surfer.updateMatrixWorld();
+    for (let i = 0; i < n; i++) {
+      const p = sprayP[sprayNext];
+      sprayNext = (sprayNext + 1) % NSPRAY;
+      sprayV.set(at[0] + (Math.random() - 0.5) * 0.5, at[1], at[2] + (Math.random() - 0.5) * 0.2).applyMatrix4(surfer.matrixWorld);
+      p.x = sprayV.x; p.y = sprayV.y; p.z = sprayV.z;
+      p.floor = sprayV.y - 0.25 * k;
+      const j = () => 1 + (Math.random() - 0.5) * 2 * spread;
+      sprayV.set(vel[0] * j(), 0, vel[2] * j() + (vel[2] === 0.01 ? (Math.random() - 0.5) * 3 : 0)).applyAxisAngle(YAX, surfer.rotation.y);
+      p.vx = sprayV.x * k; p.vz = sprayV.z * k; p.vy = vel[1] * j() * k;
+      p.span = p.life = 0.45 + Math.random() * 0.5;
+      p.size = size * k * (0.6 + Math.random() * 0.8);
+    }
+  }
+  function stepSpray(dt) {
+    const k = surfer.scale.x;
+    for (let i = 0; i < NSPRAY; i++) {
+      const p = sprayP[i];
+      if (p.life > 0) {
+        p.life -= dt;
+        p.vy -= 9.8 * k * dt;
+        p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+        if (p.y < p.floor && p.vy < 0) p.life = 0; // back in the sea
+      }
+      const s = p.life > 0 ? p.size * Math.min(1, (p.life / p.span) * 2.2) : 0;
+      sprayM.compose(sprayV.set(p.x, p.y, p.z), sprayQ, sprayS.set(s, s * 0.8, s));
+      sprayMesh.setMatrixAt(i, sprayM);
+    }
+    sprayMesh.instanceMatrix.needsUpdate = true;
+  }
+  // dive: 0, or how far through a duck dive they are, up to 1
+  function setSurfer(x, y, lift, heading, paddling, t, dt, prone, riding, dive) {
+    dive = dive || 0;
+    if (dive) paddling = false, prone = true;
     pose += ((paddling || prone ? 1 : 0) - pose) * Math.min(1, dt * 5);
     stand += ((riding ? 1 : 0) - stand) * Math.min(1, dt * 5.5); // the pop-up takes a moment: feet swing under, then up
     // riding or paddling, anyone down at water level gets the faces drawn to be read
@@ -1145,7 +1192,11 @@ export function createMapView(canvas) {
     rollS += ((riding ? (riding.roll || 0) + bank : 0) - rollS) * kk;
     bankS += (bank - bankS) * Math.min(1, dt * 8);
     crouchS += (crouch - crouchS) * Math.min(1, dt * 7);
-    rig.rotation.z = 0.16 * sit + 0.03 * Math.sin(t * 1.7) * (1 - up) + pitchS * up;
+    // A duck dive: up on straight arms to sink the nose, a knee on the tail and the other leg
+    // in the air to follow it down, then the nose comes up and you with it.
+    const dvPush = dive ? Math.sin(Math.PI * Math.min(1, dive / 0.4)) : 0, dvKick = dive ? Math.sin(Math.PI * Math.min(1, Math.max(0, dive - 0.12) / 0.55)) : 0;
+    const dvNose = dive ? (dive < 0.5 ? -0.5 * Math.sin((Math.PI * dive) / 0.5) : 0.3 * Math.sin((Math.PI * (dive - 0.5)) / 0.5)) : 0;
+    rig.rotation.z = 0.16 * sit + 0.03 * Math.sin(t * 1.7) * (1 - up) + pitchS * up + dvNose * pose;
     rig.rotation.x = 0.05 * Math.sin(t * 1.3) * (1 - up) + rollS * up;
     rig.position.y = 0.06 * up;
     // A wipeout: the rider goes one way, tumbling, and the board goes the other, end over end.
@@ -1162,7 +1213,7 @@ export function createMapView(canvas) {
     const cr = crouchS, deck = 0.14, sway = Math.sin(t * 2.3) * 0.015;
     const tw = 0.6 - bankS * 0.8; // chest opened toward the nose, more when turning that way
     const P = mix3([-0.2, 0.2, 0], [-0.35, 0.17, 0], [-0.3, deck + 0.69 - 0.3 * cr + sway, g * (-0.06 - 0.25 * bankS)]);
-    const Uu = norm(mix3([0.12, 1, 0], [1, 0.24 + 0.05 * stroke, 0], [0.16, 1, g * (0.4 + 0.5 * cr + 0.5 * bankS)]));
+    const Uu = norm(mix3([0.12, 1, 0], [1, 0.24 + 0.05 * stroke + 0.28 * dvPush, 0], [0.16, 1, g * (0.4 + 0.5 * cr + 0.5 * bankS)]));
     let A = mix3([0, 0, 1], [0, 0, 1], [-g * Math.cos(tw), 0, Math.sin(tw)]);
     A = norm(sub(A, mul(Uu, dot(A, Uu))));
     const C = add(P, mul(Uu, 0.5));
@@ -1170,7 +1221,7 @@ export function createMapView(canvas) {
       const s = i ? 1 : -1, front = i === fi;
       const Sh = add(C, mul(A, s * 0.21)), Hp = add(P, mul(A, s * 0.1));
       // feet
-      const foot = mix3([0.02, -0.42 + 0.03 * Math.sin(t * 1.9 + i * 2), s * 0.31], [-1.22, 0.16, s * 0.11], front ? [0.14, deck, g * 0.03] : [-0.68, deck, -g * 0.02]);
+      const foot = mix3([0.02, -0.42 + 0.03 * Math.sin(t * 1.9 + i * 2), s * 0.31], [-1.22 + (i ? 0.25 * dvKick : 0), 0.16 + (i ? 0.45 * dvKick : 0), s * 0.11], front ? [0.14, deck, g * 0.03] : [-0.68, deck, -g * 0.02]);
       const kpole = mix3([1, 0.4, s * 0.4], [0, 1, 0], [front ? 0.7 : -0.7, 0.2, g]);
       const [knee, fend] = ik(Hp, foot, 0.45, 0.45, kpole);
       const L = legsL[i];
@@ -1179,7 +1230,8 @@ export function createMapView(canvas) {
       // hands. Sitting: resting on the board. Lying: by the rails, or stroking, one then the other.
       const ph = t * 7 + i * Math.PI;
       const rest = [Sh[0] + 0.1, 0.13, s * 0.25], pull = [Sh[0] + 0.12 + 0.4 * Math.cos(ph), 0.0 - 0.24 * Math.sin(ph), s * 0.37];
-      const lieH = [rest[0] + (pull[0] - rest[0]) * stroke, rest[1] + (pull[1] - rest[1]) * stroke, rest[2] + (pull[2] - rest[2]) * stroke];
+      let lieH = [rest[0] + (pull[0] - rest[0]) * stroke, rest[1] + (pull[1] - rest[1]) * stroke, rest[2] + (pull[2] - rest[2]) * stroke];
+      if (dive) lieH = [rest[0] + 0.16, 0.1, s * 0.27]; // both hands on the rails, up by the shoulders
       // Standing: the front arm points down the line, the back arm is out behind for balance.
       // Both drop in a crouch and swing against a turn.
       const upH = front ? [Sh[0] + 0.5, Sh[1] - 0.06 - 0.12 * cr, Sh[2] + g * (0.08 - 0.5 * bankS)] : [Sh[0] - 0.46, Sh[1] + 0.06 - 0.2 * cr, Sh[2] + g * (0.12 - 0.5 * bankS)];
@@ -1203,6 +1255,22 @@ export function createMapView(canvas) {
     // the head looks where they are going, chin up when lying down
     head.position.set(Hd[0] + 0.03 * lie, Hd[1] + 0.07 * lie, Hd[2]);
     head.rotation.set(0, 0, 0.25 * lie - 0.1 * up * cr);
+    // spray: a ring where a dive goes under and where it comes up
+    if (dive && !wasDive) spray(22, [0.5, 0.1, 0], [0.8, 2.0, 0.01], 1.5, 0.035), spray(10, [0.9, 0.1, 0], [1.6, 1.2, 0.01], 2.2, 0.03);
+    if (!dive && wasDive) spray(16, [0.6, 0.1, 0], [1.0, 1.8, 0.01], 1.8, 0.035);
+    wasDive = dive;
+    if (riding && !wipe) {
+      // Off the rail in a turn, thrown up and out the far side from the way they lean, more
+      // the harder the turn and the faster the board. And a little off the tail all the time.
+      const sp = Math.min(1, (riding.speed || 0) / 7), lean = Math.min(1, Math.abs(bank) / 0.16), side = bank > 0 ? -1 : 1, tubeF = 1 - Math.min(1, (riding.tube || 0) * 2);
+      sprayOwed += (90 * lean * lean * sp + 10 * sp) * tubeF * dt;
+      const n = Math.floor(sprayOwed);
+      sprayOwed -= n;
+      if (n) spray(n, [-0.75, 0.08, side * 0.22], [-1.2 - 2 * sp, (1.6 + 3.2 * lean) * (0.5 + 0.5 * sp), side * (0.6 + 4.2 * lean)], 0.5, 0.05 + 0.05 * lean);
+      // the fan off the top of a snap
+      if (riding.burst) spray(Math.min(70, riding.burst), [-0.6, 0.1, side * 0.25], [-2.5, 5.5, side * 5], 0.7, 0.11);
+    }
+    stepSpray(dt);
     function mix3(a, b, c) { return [a[0] * sit + b[0] * lie + c[0] * up, a[1] * sit + b[1] * lie + c[1] * up, a[2] * sit + b[2] * lie + c[2] * up]; }
   }
   // Small vector sums, and the one bit of real work: given where a limb starts and where its end
