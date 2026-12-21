@@ -4,7 +4,7 @@ The changes players would notice, newest first. Play at https://tobykafin.github
 
 ## Not yet released
 
-Nothing yet.
+- The how-to-play card says you can drag the surfer around the lineup with the mouse
 
 ## 21 December 2026: a fuller how-to-play card
 

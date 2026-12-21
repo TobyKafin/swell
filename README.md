@@ -16,7 +16,7 @@ It needs a computer with a keyboard. It will load on a phone and then there is n
 
 ## How to play
 
-1. **Pick a spot.** `W` `A` `S` `D` move you round the lineup. Sit just outside the dashed line, near the marker that says *best peak*. The box next to you says how big the next wave is and whether you are in the right place.
+1. **Pick a spot.** The game opens on the lineup, the view down on the cove from the bluff. `W` `A` `S` `D` move you round it, or drag the surfer with the mouse. Sit just outside the dashed line, near the marker that says *best peak*. The box next to you says how big the next wave is and whether you are in the right place.
 2. **Get in the water.** Press `F`.
 3. **Catch a wave.** `A` and `D` turn you. Point at the beach, hold `W` to paddle as the wave arrives, and press `Space` when it lifts you. `Q` looks back at what is coming.
 4. **Ride it.** `W` and `S` steer up and down the face. `A` or `D` slows you so the curl catches up. High on the face is fast. Stay ahead of the white water. On hollow days, slow down into the barrel.
@@ -29,6 +29,7 @@ Press `H` in the game to see this again.
 | Where | Key | What it does |
 |---|---|---|
 | On the bluff | `W` `A` `S` `D` | Move round the lineup |
+| | Drag the surfer | Move them anywhere in the water |
 | | `F` | Get in the water, and back out |
 | | `C` | Fly the camera (`W` `A` `S` `D`, two fingers to look, `Space` up, `Shift` down) |
 | | `E` | Shape the beach |
