@@ -270,7 +270,12 @@ import { createMapView } from './mapview.js';
         say('Deleted ' + m.name + '.');
       });
       if (lit === m.name && activePreset) activePreset.b = b;
-      row.append(b, x);
+      const ln = document.createElement('button');
+      ln.className = 'link';
+      ln.textContent = 'Link';
+      ln.title = 'Copy a link to ' + m.name + ' to send a friend';
+      ln.addEventListener('click', () => { copyLink(m); ln.blur(); });
+      row.append(b, ln, x);
       box.append(row);
     });
   }
@@ -302,6 +307,123 @@ import { createMapView } from './mapview.js';
     if (e.key === 'Enter') { e.preventDefault(); saveBeach(); }
   });
   renderMine();
+
+  // ---- Sharing a beach by link ----------------------------------------------------------
+  // The whole beach rides in the address, after a #, squeezed with the browser's own deflate
+  // and written in letters a link can carry: https://.../swell/#beach=z<...>. Nothing goes to
+  // any server (the part after a # never leaves the browser). Opening such a link loads the
+  // beach and adds it to Your beaches.
+  //   A link can come from anyone, so everything in it is checked: known settings only, every
+  // number finite and inside the range the game can draw, every list a sane length.
+  const b64u = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+  async function squeeze(data, way) {
+    const stream = new Blob([data]).stream().pipeThrough(way === 'in' ? new CompressionStream('deflate-raw') : new DecompressionStream('deflate-raw'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+  async function linkFor(m) {
+    const js = JSON.stringify({ name: m.name, inputs: m.inputs });
+    let tail;
+    try {
+      tail = 'z' + b64u(await squeeze(js, 'in'));
+    } catch (e) {
+      tail = 'j' + b64u(new TextEncoder().encode(js)); // no deflate in this browser: longer, still works
+    }
+    return window.location.origin + window.location.pathname + '#beach=' + tail;
+  }
+  async function copyLink(m) {
+    const url = await linkFor(m);
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch (e) {
+      const t = document.createElement('textarea');
+      t.value = url;
+      document.body.append(t);
+      t.select();
+      const ok = document.execCommand && document.execCommand('copy');
+      t.remove();
+      if (!ok) return say('Could not copy the link in this browser.');
+    }
+    say('Link to ' + m.name + ' copied. Send it to a friend: it opens the game on this beach.');
+  }
+  const num = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : null);
+  // Rebuild a beach from what a link carried, keeping only what checks out. null if it is not a beach.
+  function cleanBeach(raw) {
+    if (!raw || typeof raw !== 'object' || !raw.inputs || typeof raw.inputs !== 'object') return null;
+    const I = raw.inputs, out = {};
+    const DAY = { swellFt: [0.5, 15], period: [5, 20], dirDeg: [-40, 40], group: [0, 1], swell2Ft: [0, 8], period2: [5, 16], dir2Deg: [-40, 40], windKt: [0, 35], windDeg: [0, 180], tide: [-1, 1], fog: [0, 1], slope: [1, 12], barH: [0, 2.5], barD: [30, 140], barGap: [60, 260] };
+    const base = S.PRESETS.hare;
+    for (const k in DAY) {
+      const v = num(I[k], DAY[k][0], DAY[k][1]);
+      out[k] = v === null ? base[k] : v;
+    }
+    const W = 1000; // positions: generous, but finite
+    if (!Array.isArray(I.shore) || I.shore.length < 3 || I.shore.length > 150) return null;
+    out.shore = [];
+    for (const q of I.shore) {
+      if (!q || num(q.x, -W, W) === null || num(q.y, -W, W) === null) return null;
+      const pt = { x: num(q.x, GRID.X0, GRID.X0 + GRID.LX), y: num(q.y, 0, GRID.LY), slope: num(q.slope, 1, 12) || out.slope };
+      if (q.cliff === true) pt.cliff = true;
+      out.shore.push(pt);
+    }
+    out.shore.sort((a, b) => a.x - b.x);
+    out.features = [];
+    for (const f of Array.isArray(I.features) ? I.features.slice(0, 80) : []) {
+      if (!f || !S.FEATURE_DEFAULTS[f.type] || num(f.x, -W, W) === null || num(f.y, -W, W) === null) continue;
+      const d = S.FEATURE_DEFAULTS[f.type], o = { type: f.type, x: num(f.x, -W, W), y: num(f.y, -W, W) };
+      for (const k of ['r', 'w']) o[k] = num(f[k], 2, 200) || d[k];
+      o.ang = num(f.ang, -360, 360) || 0;
+      if (f.type === 'rocks') o.hgt = num(f.hgt, 0.2, 20) || d.hgt;
+      else o.depth = num(f.depth, 0.1, 20) || d.depth;
+      out.features.push(o);
+    }
+    const pts = (a, n, each) => (Array.isArray(a) && a.length >= 2 && a.length <= n && a.every((q) => Array.isArray(q) && q.length === each && q.every((v) => num(v, -W, W) !== null)) ? a.map((q) => q.map((v) => num(v, -W, W))) : null);
+    if (I.flat && pts(I.flat.poly, 80, 2)) out.flat = { poly: pts(I.flat.poly, 80, 2) };
+    if (I.river && pts(I.river.pts, 40, 4)) out.river = { pts: pts(I.river.pts, 40, 4), flow: num(I.river.flow, 0, 3) || 0 };
+    const obj = (o, keys, lo, hi) => (o && typeof o === 'object' && keys.every((k) => num(o[k], lo, hi) !== null) ? Object.fromEntries(keys.map((k) => [k, num(o[k], lo, hi)])) : null);
+    const br = obj(I.bridge, ['x0', 'y0', 'x1', 'y1', 'h'], -W, W);
+    if (br) out.bridge = br;
+    const pr = obj(I.pier, ['x', 'y0', 'y1'], -W, W);
+    if (pr) out.pier = pr;
+    const hm = obj(I.home, ['x', 'y', 'r'], -W, W);
+    if (hm) out.home = hm;
+    const vw = obj(I.view, ['px', 'py', 'ph', 'tilt', 'yaw'], -W, W);
+    if (vw) out.view = Object.assign(vw, { follow: false });
+    if (I.deepEdge === true) out.deepEdge = true;
+    const name = (typeof raw.name === 'string' ? raw.name : '').replace(/[\u0000-\u001f]/g, '').trim().replace(/\s+/g, ' ').slice(0, 28) || "A friend's beach";
+    return { name, inputs: out };
+  }
+  async function openLinked() {
+    const h = window.location.hash;
+    if (!h.startsWith('#beach=')) return;
+    window.history.replaceState(null, '', window.location.pathname + window.location.search); // once loaded, a reload should not load it again
+    let m = null;
+    try {
+      const tail = h.slice(7);
+      const bytes = unb64u(tail.slice(1));
+      const js = new TextDecoder().decode(tail[0] === 'z' ? await squeeze(bytes, 'out') : bytes);
+      if (js.length > 200000) throw new Error('too big');
+      m = cleanBeach(JSON.parse(js));
+    } catch (e) {
+      m = null;
+    }
+    if (!m) return say('That link did not hold a beach the game could read. It may have been cut short.');
+    // Into Your beaches. The same beach again is not a second copy; a different one with a name
+    // already taken gets a number, so a link never overwrites a beach of yours.
+    const same = mine.find((x) => JSON.stringify(x.inputs) === JSON.stringify(m.inputs));
+    if (same) m = same;
+    else {
+      let name = m.name, n = 2;
+      while (mine.some((x) => x.name.toLowerCase() === name.toLowerCase())) name = m.name.slice(0, 24) + ' (' + n++ + ')';
+      m.name = name;
+      mine.push(m);
+      keepMine();
+      renderMine();
+    }
+    const nb = [...document.querySelectorAll('#myBeaches [data-mine]')].find((b) => b.textContent === m.name);
+    if (nb) pickPreset(nb, null, m.inputs);
+    say('Opened ' + m.name + ', a shared beach. It is under Your beaches now.');
+  }
 
   // ---- Keys --------------------------------------------------------------------
   const keys = {};
@@ -1816,6 +1938,7 @@ import { createMapView } from './mapview.js';
     showCam(false);
     renderInspector();
   }
+  openLinked();
   window.__swell = { get mode() { return mode; }, get ride() { return ride; }, get sim() { return sim; }, me, get inputs() { return inputs; }, session };
   window.requestAnimationFrame(frame);
 })();

@@ -171,6 +171,8 @@ input[type=range]:disabled { opacity: 0.45; cursor: default; }
 .mineRow { display: flex; gap: 4px; min-width: 0; }
 .mineRow button:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mineRow .del { flex: none; padding: 0 9px; color: var(--dim); }
+#myBeaches { grid-template-columns: 1fr; }
+.mineRow .link { flex: none; padding: 0 10px; font-size: 12px; color: var(--soft); }
 .mineRow .del.armed { color: #fff; background: #b8432f; border-color: #b8432f; padding: 0 8px; }
 .saveRow { display: flex; gap: 6px; margin: 0 0 12px; }
 .saveRow input { flex: 1; min-width: 0; padding: 6px 8px; font: inherit; font-size: 13px; color: var(--text); background: rgba(0, 0, 0, 0.25); border: 1px solid var(--line); border-radius: 6px; }

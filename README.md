@@ -69,6 +69,7 @@ Press `E`, or the **Shape the beach** button, and the camera goes up over the co
 - The surf is worked out again every time you let go.
 - Undo is `Cmd` or `Ctrl` + `Z`. `E` again when you are done.
 - To keep a beach, type a name in the box and press **Save as preset**. It appears under **Your beaches**, below the built-in breaks, and keeps the swell, wind, tide and fog you had too. Saving under a name you have used replaces that one. The **×** next to it deletes it, after asking once.
+- To share one, press **Link** next to it and send what it copies. The whole beach travels inside the link, so no account or server is involved. Opening it starts the game on that beach and adds it to the friend's own **Your beaches**.
 
 The sliders on the left set the swell, a second swell, the wind, the tide and the fog.
 
