@@ -4,6 +4,10 @@ The changes players would notice, newest first. Play at https://tobykafin.github
 
 ## Not yet released
 
+Nothing yet.
+
+## 21 December 2026: a fuller how-to-play card
+
 - The how-to-play card now explains the flying camera (C) and shaping the beach (E), in two columns so it fits on a laptop screen
 
 ## 21 December 2026: first public version
