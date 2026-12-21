@@ -13,7 +13,7 @@ prof="$(mktemp -d)"
 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --enable-unsafe-swiftshader --hide-scrollbars \
   --window-size=1400,820 --user-data-dir="$prof" --virtual-time-budget=20000 --enable-logging=stderr --v=0 \
   --screenshot="$out/shot-$name.png" "http://localhost:5173/?$query" 2>&1 \
-  | grep -i "console\|uncaught\|error:.*shader\|THREE" | grep -v "cv_display\|allocator" | head -8
+  | grep -i "console\|uncaught\|error:.*shader\|THREE" | grep -v "cv_display\|allocator\|\[vite\]" | head -8
 rm -rf "$prof"
 sips -c 820 1090 --cropOffset 0 310 "$out/shot-$name.png" --out "$out/crop-$name.png" >/dev/null
 echo "$out/crop-$name.png"
