@@ -11,7 +11,7 @@ npm test         # headless: simulate every preset, autopilot the best peak
 npm run build    # static bundle in dist/
 ```
 
-Friends play the built bundle, not the dev server, and the two can differ: the bundle once shipped unable to find `window.Swell` while `npm run dev` and `npm test` were both fine. After a change to how files load, serve `dist/` from a subfolder and open it. `vite.config.js` sets relative paths so the bundle works from any folder, which GitHub Pages needs, and `.github/workflows/pages.yml` tests, builds and publishes on every push to `main`. `README.md` is the page for players. A how-to-play card (`#help`, `showHelp` in `game.js`) shows on a first visit and on `H`, but not when the address carries any settings.
+Friends play the built bundle, not the dev server, and the two can differ: the bundle once shipped unable to find `window.Swell` while `npm run dev` and `npm test` were both fine. After a change to how files load, serve `dist/` from a subfolder and open it. `vite.config.js` sets relative paths so the bundle works from any folder, which GitHub Pages needs, and `.github/workflows/pages.yml` tests, builds and publishes on every push to `main`. `README.md` is the page for players. `docs/NOTES.md` holds what the commits do not: known problems, what no person has checked, ideas, and decisions. Add to it when something is found and left, and delete the line when it is dealt with. A how-to-play card (`#help`, `showHelp` in `game.js`) shows on a first visit and on `H`, but not when the address carries any settings.
 
 ## The look
 
