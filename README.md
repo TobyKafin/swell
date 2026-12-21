@@ -52,9 +52,21 @@ Press `H` in the game to see this again.
 
 The real places are drawn from maps and satellite pictures at reduced scale. They are sketches, not surveys.
 
+## Looking around
+
+Press `C` to fly the camera. `W` `A` `S` `D` move it, two fingers on the trackpad look around, a pinch goes closer or further, `Space` and `Shift` go up and down, and `Q` `E` turn. `C` again hands the keys back to the surfer.
+
+The camera panel at the bottom right tilts, turns and zooms the view. **Save as default** makes the game open on the view you have, **Reset** goes back to it, and **Original** forgets yours.
+
 ## Shaping the beach
 
-Press `E`, or the **Shape the beach** button. Drag the dots to move the shoreline. Add sandbars, reefs and rocks from the panel on the left. The surf is worked out again every time you let go. Undo is `Cmd` or `Ctrl` + `Z`.
+Press `E`, or the **Shape the beach** button, and the camera goes up over the cove.
+
+- Drag the dots to move the shoreline. Double-click the line to add a dot. Right-click a dot to remove it.
+- Scroll over a dot to make the seabed there steeper or gentler.
+- Add sandbars, reefs and rocks from the panel on the left. Drag one to move it, drag its square handles to stretch and turn it, and scroll over it to make it bigger or smaller. Click one to change its depth and size with sliders.
+- The surf is worked out again every time you let go.
+- Undo is `Cmd` or `Ctrl` + `Z`. `E` again when you are done.
 
 The sliders on the left set the swell, a second swell, the wind, the tide and the fog.
 
