@@ -2,8 +2,12 @@
 // and steps the physics of a surfer on a wave face. Loadable in a browser
 // (window.Swell) or in node (require) so it can be tested headless.
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.Swell = factory();
+  // Both, where both exist: a bundler hands this file a `module` of its own, and the browser
+  // still needs window.Swell. With "else" here the built game could not find its own model.
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (typeof window !== 'undefined') window.Swell = api;
+  else if (root && !(typeof module === 'object' && module.exports)) root.Swell = api;
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 

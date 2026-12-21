@@ -11,6 +11,8 @@ npm test         # headless: simulate every preset, autopilot the best peak
 npm run build    # static bundle in dist/
 ```
 
+Friends play the built bundle, not the dev server, and the two can differ: the bundle once shipped unable to find `window.Swell` while `npm run dev` and `npm test` were both fine. After a change to how files load, serve `dist/` from a subfolder and open it. `vite.config.js` sets relative paths so the bundle works from any folder, which GitHub Pages needs, and `.github/workflows/pages.yml` tests, builds and publishes on every push to `main`. `README.md` is the page for players. A how-to-play card (`#help`, `showHelp` in `game.js`) shows on a first visit and on `H`, but not when the address carries any settings.
+
 ## The look
 
 Stylized, like a hand-painted surf shop sign come to life, set in Northern California: flat bands of colour for depth, hard-edged whitewater, ink outlines on rocks, trees and figures (inside-out black hulls), a sunburst over the sea, craggy cliffs (dark rock below, ochre above) topped with wind-swept Monterey cypress, a leaning shack and a white dog on the beach, slate paint and cobalt tile in the sidebar, orange-to-red lettering. In `mapview.js` the `cut()` helper makes those hard edges. The physics and the numbers stay real; only the paint is cartoon. It is a homage, drawn from scratch. No real shop's name or logo goes in the game.

@@ -150,3 +150,12 @@ input[type=range]:disabled { opacity: 0.45; cursor: default; }
 #undoBeach { width: 100%; margin: 0 0 10px; }
 #undoBeach:disabled { opacity: 0.45; cursor: default; }
 #coastTools[hidden] { display: none; }
+
+/* the how-to-play card: shown on a first visit, and on H */
+#help { z-index: 5; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(520px, calc(100% - 40px)); max-height: calc(100% - 40px); overflow: auto; padding: 18px 22px 16px; background: rgba(24, 35, 44, 0.93); font-size: 14px; line-height: 1.5; color: var(--soft); }
+#help h2 { font-family: var(--hand); font-size: 22px; font-weight: 400; letter-spacing: 0.06em; color: var(--gold); margin: 0 0 8px; }
+#help p { margin: 0 0 10px; }
+#help ol { margin: 0 0 12px; padding-left: 20px; }
+#help li { margin-bottom: 6px; }
+#help b { color: #fff; }
+#help .wide { margin-top: 4px; }

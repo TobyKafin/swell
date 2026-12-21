@@ -128,14 +128,28 @@
 
   <details><summary>How to surf</summary>
     <p class="hint"><b>From the bluff:</b> <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move you around the lineup. The dashed line is where an average wave starts to break. Sit just outside it. The box next to you says how big the next wave is and whether you are in the right place. Press <kbd>F</kbd> to get in the water.</p>
-    <p class="hint"><b>Catching one:</b> <kbd>A</kbd> <kbd>D</kbd> turn you, <kbd>W</kbd> paddles the way you point, <kbd>Q</kbd> looks back. Point at the beach, paddle hard as the wave arrives, and press <kbd>Space</kbd> on the face to pop up.</p>
-    <p class="hint"><b>Riding:</b> <kbd>W</kbd> <kbd>S</kbd> steer up and down the face. <kbd>A</kbd> or <kbd>D</kbd> slows you down so the curl catches up. High on the face is fast. Stay ahead of the white stuff. On hollow days, slow down into the barrel. <kbd>G</kbd> switches goofy and regular.</p>
+    <p class="hint"><b>Catching one:</b> <kbd>A</kbd> <kbd>D</kbd> turn you, <kbd>W</kbd> paddles the way you point, <kbd>Q</kbd> looks back. Point at the beach, paddle hard as the wave arrives, and press <kbd>Space</kbd> on the face to pop up. Paddling back out, point out to sea and press <kbd>Space</kbd> just before whitewater reaches you, to duck dive under it.</p>
+    <p class="hint"><b>Riding:</b> <kbd>W</kbd> <kbd>S</kbd> steer up and down the face. <kbd>A</kbd> or <kbd>D</kbd> slows you down so the curl catches up. High on the face is fast. Stay ahead of the white stuff. If you run out ahead of the wave, slow down and it will catch you up. On hollow days, slow down into the barrel. <kbd>G</kbd> switches goofy and regular.</p>
   </details>
   <div class="tiles foot"></div>
 </aside>
 <main>
   <canvas id="viewmap"></canvas>
   <canvas id="view"></canvas>
+  <section id="help" class="float" hidden>
+    <h2>How to play</h2>
+    <p>You are on a bluff over a cold California cove. The surf below is worked out from the shape of the coast and the swell. Then you go and ride it.</p>
+    <ol>
+      <li><b>Pick a spot.</b> <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move you round the lineup. Sit just outside the dashed line, near the marker that says <i>best peak</i>.</li>
+      <li><b>Get in the water.</b> Press <kbd>F</kbd>.</li>
+      <li><b>Catch a wave.</b> <kbd>A</kbd> <kbd>D</kbd> turn you. Point at the beach, hold <kbd>W</kbd> to paddle as the wave arrives, and press <kbd>Space</kbd> when it lifts you. <kbd>Q</kbd> looks back at what is coming.</li>
+      <li><b>Ride it.</b> <kbd>W</kbd> <kbd>S</kbd> steer up and down the face. <kbd>A</kbd> or <kbd>D</kbd> slows you so the curl catches up. Stay ahead of the white water.</li>
+      <li><b>Paddle back out.</b> Point out to sea and press <kbd>Space</kbd> just before whitewater hits, to duck dive under it.</li>
+    </ol>
+    <p>The buttons on the left are other breaks and other days. <b>Shape the beach</b> lets you move the coast, rocks and sandbars and see what the surf does about it.</p>
+    <p class="hint">It needs a keyboard. <kbd>H</kbd> brings this back.</p>
+    <button id="helpGo" class="wide">Paddle out</button>
+  </section>
   <div id="modeTag" class="float"></div>
   <div id="keys" class="float"></div>
   <section id="camPanel" class="float">

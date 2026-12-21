@@ -225,6 +225,18 @@ import { createMapView } from './mapview.js';
   const dropKeys = () => { for (const k in keys) delete keys[k]; };
   window.addEventListener('blur', dropKeys);
   document.addEventListener('visibilitychange', dropKeys);
+  // How to play: a card over the map on a first visit, and whenever H is pressed.
+  function showHelp(on) {
+    $('help').hidden = !on;
+    if (!on) {
+      try { window.localStorage.setItem('swell.seenHelp', '1'); } catch (e) { /* fine */ }
+    }
+  }
+  $('helpGo').addEventListener('click', () => { showHelp(false); $('helpGo').blur(); });
+  try {
+    // (not when the address carries debug settings: those are for screenshots)
+    if (!window.localStorage.getItem('swell.seenHelp') && ![...params.keys()].length) showHelp(true);
+  } catch (e) { /* fine */ }
   const CAM_KEYS = ['q', 'e', 'shift'];
   const GAME_KEYS = [' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'];
   window.addEventListener('keydown', (e) => {
@@ -243,6 +255,11 @@ import { createMapView } from './mapview.js';
     if (mode === 'lineup' && (k === 'c' || (k === 'escape' && camMode))) {
       e.preventDefault();
       return setCamMode(k === 'c' ? !camMode : false);
+    }
+    if (k === 'h' && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '')) return showHelp($('help').hidden);
+    if (!$('help').hidden) {
+      if (k === 'escape' || k === 'enter' || k === ' ') { e.preventDefault(); showHelp(false); }
+      return; // the card is up: keys are not for the game
     }
     if (mode === 'lineup' && k === 'f') {
       e.preventDefault();
@@ -1393,16 +1410,18 @@ import { createMapView } from './mapview.js';
     }
   } catch (e) { /* fine */ }
   const cam = Object.assign({}, CAM0);
-  let camMode = false, camDrag = null;
+  let camMode = false, camDrag = null, camSaved = false;
   try {
     const saved = JSON.parse(window.localStorage.getItem('swell.cam8') || 'null');
+    camSaved = !!saved;
     if (saved)
       Object.assign(cam, {
         tilt: clamp(typeof saved.tilt === 'number' ? saved.tilt : CAM0.tilt, -30, 90), yaw: +saved.yaw || 0, zoom: clamp(+saved.zoom || CAM0.zoom, 1, 10),
         follow: saved.follow !== false, px: +saved.px || 0, py: +saved.py || 0, ph: +saved.ph || 80, flip: !!saved.flip,
       });
   } catch (e) { /* fine */ }
-  if (params.get('preset') && inputs.view) Object.assign(cam, inputs.view); // opened straight onto a coast with a view of its own
+  // opened straight onto a coast with a view of its own, or a first visit, with no camera of the visitor's own yet
+  if ((params.get('preset') || (!camSaved && !ownDefault)) && inputs.view) Object.assign(cam, inputs.view);
   if (params.get('tilt')) cam.tilt = parseFloat(params.get('tilt')); // debug
   const SURF0 = params.get('surf'); // debug: start in the surfer view. surf=back looks over the shoulder
   if (params.get('yaw')) cam.yaw = parseFloat(params.get('yaw'));
