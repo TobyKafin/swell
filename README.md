@@ -68,10 +68,11 @@ Press `E`, or the **Shape the beach** button, and the camera goes up over the co
 - Add sandbars, reefs and rocks from the panel on the left. Drag one to move it, drag its square handles to stretch and turn it, and scroll over it to make it bigger or smaller. Click one to change its depth and size with sliders.
 - The surf is worked out again every time you let go.
 - Undo is `Cmd` or `Ctrl` + `Z`. `E` again when you are done.
+- To keep a beach, type a name in the box and press **Save as preset**. It appears under **Your beaches**, below the built-in breaks, and keeps the swell, wind, tide and fog you had too. Saving under a name you have used replaces that one. The **×** next to it deletes it, after asking once.
 
 The sliders on the left set the swell, a second swell, the wind, the tide and the fog.
 
-Your best score, your camera and any beach you shape are kept in your own browser. Nothing is sent anywhere.
+Your best score, your camera and the beaches you save are kept in your own browser. Nothing is sent anywhere, so a friend cannot see your beaches, and clearing the browser's site data loses them.
 
 ## Running it yourself
 

@@ -156,7 +156,7 @@ import { createMapView } from './mapview.js';
     $('rVerdict').textContent = rep.verdict;
     const js = JSON.stringify(inputs);
     if (activePreset && activePreset.js === null) activePreset.js = js;
-    document.querySelectorAll('[data-preset]').forEach((b) => b.classList.toggle('on', !!activePreset && activePreset.b === b && activePreset.js === js));
+    document.querySelectorAll('[data-preset], [data-mine]').forEach((b) => b.classList.toggle('on', !!activePreset && activePreset.b === b && activePreset.js === js));
     if (!AUTO)
       try {
         window.localStorage.setItem('swell.inputs', js);
@@ -177,11 +177,10 @@ import { createMapView } from './mapview.js';
     });
     $(id).addEventListener('change', () => $(id).blur());
   }
-  document.querySelectorAll('[data-preset]').forEach((b) => {
-    b.addEventListener('click', () => {
+  // Pick a preset: one of the built-in ones by name, or one of the player's own (saved).
+  function pickPreset(b, name, saved) {
       // Not mid-ride: the ride is on the old sea, and the picture would be of the new one.
       if (mode !== 'lineup') return b.blur();
-      const name = b.getAttribute('data-preset');
       rideSign = 0; // a new sea: forget which way the last ride peeled
       activePreset = name === 'dice' ? null : { b, js: null };
       if (name === 'dice') {
@@ -200,7 +199,7 @@ import { createMapView } from './mapview.js';
         });
       } else {
         const had = !!inputs.view;
-        inputs = clone(S.PRESETS[name]);
+        inputs = clone(saved || S.PRESETS[name]);
         sel = null;
         // A coast can say where the camera should stand for it. Leaving such a coast puts the
         // camera back where the player keeps it.
@@ -216,8 +215,93 @@ import { createMapView } from './mapview.js';
       forgetUndo();
       placeMe();
       b.blur();
+  }
+  document.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => pickPreset(b, b.getAttribute('data-preset'))));
+
+  // ---- The player's own beaches -------------------------------------------------------
+  // Shape a beach, give it a name, and it becomes a preset of your own: the coast and the day
+  // both (swell, wind, tide, fog), kept in this browser. Saving under a name you already used
+  // replaces that one. Deleting takes two clicks.
+  const MINE_KEY = 'swell.myBeaches';
+  let mine = [];
+  try {
+    const m = JSON.parse(window.localStorage.getItem(MINE_KEY) || '[]');
+    if (Array.isArray(m)) mine = m.filter((x) => x && typeof x.name === 'string' && x.inputs && Array.isArray(x.inputs.shore));
+  } catch (e) { /* fine */ }
+  const keepMine = () => {
+    try {
+      window.localStorage.setItem(MINE_KEY, JSON.stringify(mine));
+      return true;
+    } catch (e) {
+      say('Could not save: this browser will not keep it.');
+      return false;
+    }
+  };
+  function renderMine() {
+    const box = $('myBeaches');
+    const lit = activePreset && activePreset.b && activePreset.b.hasAttribute('data-mine') ? activePreset.b.textContent : null;
+    box.textContent = '';
+    $('myBeachesWrap').hidden = !mine.length;
+    mine.forEach((m, i) => {
+      const row = document.createElement('div');
+      row.className = 'mineRow';
+      const b = document.createElement('button');
+      b.textContent = m.name;
+      b.setAttribute('data-mine', '');
+      b.title = 'Your beach, saved in this browser';
+      b.addEventListener('click', () => pickPreset(b, null, m.inputs));
+      const x = document.createElement('button');
+      x.className = 'del';
+      x.textContent = '×';
+      x.title = 'Delete ' + m.name;
+      let armed = 0;
+      x.addEventListener('click', () => {
+        if (!armed) {
+          // the first click asks, the second deletes
+          x.textContent = 'Delete?';
+          x.classList.add('armed');
+          armed = window.setTimeout(() => { armed = 0; x.textContent = '×'; x.classList.remove('armed'); }, 3000);
+          return;
+        }
+        window.clearTimeout(armed);
+        mine.splice(i, 1);
+        keepMine();
+        renderMine();
+        say('Deleted ' + m.name + '.');
+      });
+      if (lit === m.name && activePreset) activePreset.b = b;
+      row.append(b, x);
+      box.append(row);
     });
+  }
+  function saveBeach() {
+    let name = $('beachName').value.trim().replace(/\s+/g, ' ').slice(0, 28);
+    if (!name) {
+      let n = 1;
+      while (mine.some((m) => m.name === 'My beach ' + n)) n++;
+      name = 'My beach ' + n;
+    }
+    const was = mine.findIndex((m) => m.name.toLowerCase() === name.toLowerCase());
+    const entry = { name, inputs: clone(inputs) };
+    if (was >= 0) mine[was] = entry;
+    else mine.push(entry);
+    if (!keepMine()) return;
+    renderMine();
+    // what is on screen now is that preset: light its button
+    const nb = [...document.querySelectorAll('#myBeaches [data-mine]')].find((b) => b.textContent === name);
+    if (nb) {
+      activePreset = { b: nb, js: JSON.stringify(inputs) };
+      document.querySelectorAll('[data-preset], [data-mine]').forEach((b) => b.classList.toggle('on', b === nb));
+    }
+    $('beachName').value = '';
+    $('beachName').blur();
+    say(was >= 0 ? 'Saved over ' + name + '.' : 'Saved ' + name + '. It is under Your beaches, on the left.');
+  }
+  $('saveBeach').addEventListener('click', () => { saveBeach(); $('saveBeach').blur(); });
+  $('beachName').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); saveBeach(); }
   });
+  renderMine();
 
   // ---- Keys --------------------------------------------------------------------
   const keys = {};
@@ -241,6 +325,11 @@ import { createMapView } from './mapview.js';
   const GAME_KEYS = [' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'];
   window.addEventListener('keydown', (e) => {
     const k = (e.key || '').toLowerCase();
+    if (e.target && e.target.tagName === 'INPUT' && e.target.type === 'text') {
+      // typing a name: the letters are letters, not W A S D
+      if (k === 'escape') e.target.blur();
+      return;
+    }
     if (k === 'z' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '')) {
       e.preventDefault();
       undoBeach();

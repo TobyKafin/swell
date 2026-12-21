@@ -4,7 +4,7 @@ The changes players would notice, newest first. Play at https://tobykafin.github
 
 ## Not yet released
 
-Nothing yet.
+- Save a beach you have shaped as a preset of your own: name it and press Save as preset, and it appears under Your beaches with the swell and wind you had. Kept in your browser.
 
 ## 21 December 2026: a fuller how-to-play card
 

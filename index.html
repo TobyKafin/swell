@@ -46,6 +46,10 @@
     <button data-preset="victory">Victory at sea</button>
     <button data-preset="dice">Roll the weather</button>
   </div>
+  <div id="myBeachesWrap" hidden>
+    <h2 class="mineHead">Your beaches</h2>
+    <div id="myBeaches" class="presets"></div>
+  </div>
 
   <section class="report card">
     <h2>Surf report <span id="rStars"></span></h2>
@@ -68,6 +72,10 @@
         <button data-add="bar">+ Sandbar</button>
         <button data-add="reef">+ Reef</button>
         <button data-add="rocks">+ Rocks</button>
+      </div>
+      <div class="saveRow">
+        <input type="text" id="beachName" maxlength="28" placeholder="Name this beach" aria-label="Name for this beach">
+        <button id="saveBeach" title="Keep this coast and these conditions as a preset of your own, in this browser">Save as preset</button>
       </div>
       <div id="inspector"></div>
     </div>
@@ -153,7 +161,7 @@
     <h3>Look around</h3>
     <p>Press <kbd>C</kbd> to fly the camera. <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move it, two fingers on the trackpad look around, a pinch goes closer or further, <kbd>Space</kbd> and <kbd>Shift</kbd> go up and down, <kbd>Q</kbd> <kbd>E</kbd> turn. <kbd>C</kbd> again hands the keys back to the surfer. The panel at the bottom right tilts, turns and zooms the view. <b>Save as default</b> keeps one you like, and <b>Reset</b> goes back to it.</p>
     <h3>Shape the beach</h3>
-    <p>Press <kbd>E</kbd>, or the button on the left, and the camera goes up over the cove. Drag the dots to move the shoreline. Double-click the line to add a dot, right-click one to remove it. Scroll over a dot to make the seabed there steeper or gentler. Add sandbars, reefs and rocks from the panel on the left: drag them to move them, drag their square handles to stretch and turn them, scroll over them to make them bigger. The surf is worked out again each time you let go. <kbd>Cmd</kbd>/<kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes. <kbd>E</kbd> again when you are done.</p>
+    <p>Press <kbd>E</kbd>, or the button on the left, and the camera goes up over the cove. Drag the dots to move the shoreline. Double-click the line to add a dot, right-click one to remove it. Scroll over a dot to make the seabed there steeper or gentler. Add sandbars, reefs and rocks from the panel on the left: drag them to move them, drag their square handles to stretch and turn them, scroll over them to make them bigger. The surf is worked out again each time you let go. <kbd>Cmd</kbd>/<kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes. Name it and <b>Save as preset</b> to keep it, with the day's swell and wind, under <b>Your beaches</b>. <kbd>E</kbd> again when you are done.</p>
     </div></div>
     <div class="foot"><span class="hint">It needs a keyboard. <kbd>H</kbd> brings this back.</span><button id="helpGo">Paddle out</button></div>
   </section>
