@@ -20,6 +20,7 @@ Read this file, then `docs/NOTES.md` (what is wrong, what nobody has checked, wh
 How the work goes here:
 
 - **Commit as you go**, without asking, once `npm test` passes. Say what changed and why. **Ask before every push**: a push to `main` republishes the live game at https://tobykafin.github.io/swell/ to the owner's friends about a minute later.
+- **Keep `CHANGELOG.md` up.** It is for players, not developers: what they would notice, in a line each. Add to "Not yet released" as player-visible work lands. Before a push, move those lines under a dated heading. Fixes to the code that change nothing on screen do not go in.
 - **The owner's dev server is usually running on port 5173. Do not stop it.** Use it. Stop only what you started.
 - **Look before you report.** `scripts/shoot.sh name "preset=hare&clock=47"` screenshots the game headless and prints the path of the picture: read it. Say plainly what was seen in a still, what was seen moving in a real browser, and what nobody has seen. Feel can only be judged by the owner playing.
 - **Compare the test's "real wave" lines before and after** any change that could touch the waves, and report what moved. A change meant to be cosmetic should move none.

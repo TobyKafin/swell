@@ -6,6 +6,8 @@ The surf is not scripted. A small wave model takes the shape of the coast, the s
 
 **Play it:** https://tobykafin.github.io/swell/
 
+What changed lately: [CHANGELOG.md](CHANGELOG.md).
+
 It needs a computer with a keyboard. It will load on a phone and then there is nothing you can do with it.
 
 ![The lineup at Hare Creek](docs/hare-creek.png)
