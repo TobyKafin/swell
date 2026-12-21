@@ -4,7 +4,7 @@ A surfing game that runs in a web browser. You stand on a bluff over a cold Nort
 
 The surf is not scripted. A small wave model takes the shape of the coast, the swell, the wind and the tide, and works out where the waves break and how. Move a sandbar and the wave changes. Then you go and surf it.
 
-**Play it:** _the link goes here once the game is published_
+**Play it:** https://tobykafin.github.io/swell/
 
 It needs a computer with a keyboard. It will load on a phone and then there is nothing you can do with it.
 
