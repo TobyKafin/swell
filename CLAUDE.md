@@ -13,6 +13,21 @@ npm run build    # static bundle in dist/
 
 Friends play the built bundle, not the dev server, and the two can differ: the bundle once shipped unable to find `window.Swell` while `npm run dev` and `npm test` were both fine. After a change to how files load, serve `dist/` from a subfolder and open it. `vite.config.js` sets relative paths so the bundle works from any folder, which GitHub Pages needs, and `.github/workflows/pages.yml` tests, builds and publishes on every push to `main`. `README.md` is the page for players. `docs/NOTES.md` holds what the commits do not: known problems, what no person has checked, ideas, and decisions. Add to it when something is found and left, and delete the line when it is dealt with. A how-to-play card (`#help`, `showHelp` in `game.js`) shows on a first visit and on `H`, but not when the address carries any settings.
 
+## Picking this up in a new session
+
+Read this file, then `docs/NOTES.md` (what is wrong, what nobody has checked, what was decided), then `git log --oneline | head -30` for what happened last. That is the whole state: nothing lives only in a past conversation.
+
+How the work goes here:
+
+- **Commit as you go**, without asking, once `npm test` passes. Say what changed and why. **Ask before every push**: a push to `main` republishes the live game at https://tobykafin.github.io/swell/ to the owner's friends about a minute later.
+- **The owner's dev server is usually running on port 5173. Do not stop it.** Use it. Stop only what you started.
+- **Look before you report.** `scripts/shoot.sh name "preset=hare&clock=47"` screenshots the game headless and prints the path of the picture: read it. Say plainly what was seen in a still, what was seen moving in a real browser, and what nobody has seen. Feel can only be judged by the owner playing.
+- **Compare the test's "real wave" lines before and after** any change that could touch the waves, and report what moved. A change meant to be cosmetic should move none.
+- **The built bundle is what friends play.** After changing how files load, build and open `dist/` from a subfolder.
+- **To match a real place, trace it; do not guess.** Work from a satellite picture with a scale bar, write the pixel-to-meter transform in the comment above the coast, and keep it square to the compass (west up, +x north). Red lines the owner draws on a screenshot are the best input there is: read positions off them.
+- **When asked to change one thing, change one thing**, and report any side effect, however small (the shack moving counts).
+- `scripts/offwave.js` flies riders who leave the wave on purpose. `scripts/barsearch.js` searches for a sandbar that gives a coast a wave.
+
 ## The look
 
 Stylized, like a hand-painted surf shop sign come to life, set in Northern California: flat bands of colour for depth, hard-edged whitewater, ink outlines on rocks, trees and figures (inside-out black hulls), a sunburst over the sea, craggy cliffs (dark rock below, ochre above) topped with wind-swept Monterey cypress, a leaning shack and a white dog on the beach, slate paint and cobalt tile in the sidebar, orange-to-red lettering. In `mapview.js` the `cut()` helper makes those hard edges. The physics and the numbers stay real; only the paint is cartoon. It is a homage, drawn from scratch. No real shop's name or logo goes in the game.
